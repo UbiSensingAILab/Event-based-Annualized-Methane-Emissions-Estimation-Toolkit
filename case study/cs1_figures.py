@@ -3,6 +3,7 @@ Case Study 1 figures without cartopy (reviewer comment 6): (a) gridded EAMEET v1
 2024 cohort on the 0.1 degree GFEI grid, (b) GFEI v3.0 over the study polygon, (c) basin-level comparison
 with GFEI over three aligned domains. GFEI v3.0 oil and gas sector totals; 95 % intervals: lognormal with the emission-weighted mean of the GFEI v1.0 per-cell,
 per-sector relative standard deviations (fully correlated errors; v3.0 ships no uncertainty layer). Requires geopandas (study polygon) and netCDF4.
+Structural-variant medians (cs1_outputs/cs1_structural_sensitivity.csv) are drawn above the EAMEET bar.
 Outputs: EAMEET_emissions_estimation.png, GFEI.png, CM_vs_GFEI.png, cs1_outputs/cs1_basin_comparison.csv
 """
 import os, numpy as np, pandas as pd, geopandas as gpd, netCDF4 as nc, matplotlib
@@ -52,8 +53,19 @@ for q, t in zip(dom.quantity, dom.Tg):
     if q.startswith("GFEI"):
         rows.append((q, t, t * f_lo, t * f_hi))
 cmp = pd.DataFrame(rows, columns=["estimate", "Tg", "lo", "hi"]); cmp["ratio_EAMEET_to_GFEI"] = med / cmp.Tg
+# structural sensitivity (reviewer round 2, main comment 3): medians of the structural variants (bracket and hard-bound
+# durations, paired sampling, source-specific rates, occupancy POD) shown beside the conditional interval, and the
+# ratio to GFEI over the range of structural variants
+st = pd.read_csv(os.path.join(OUT, "cs1_structural_sensitivity.csv"))
+st_med = st.total_Tg_median.to_numpy(); s_lo, s_hi = float(st_med.min()), float(st_med.max())
+cmp["structural_min_Tg"] = [s_lo] + [np.nan] * (len(cmp) - 1); cmp["structural_max_Tg"] = [s_hi] + [np.nan] * (len(cmp) - 1)
+cmp["ratio_structural_min"] = s_lo / cmp.Tg; cmp["ratio_structural_max"] = s_hi / cmp.Tg
 cmp.to_csv(os.path.join(OUT, "cs1_basin_comparison.csv"), index=False); print(cmp.round(3).to_string(index=False)); print("GFEI CV", round(cv, 3))
 fig, ax = plt.subplots(figsize=(9, 3.6)); y = np.arange(len(cmp))[::-1]
 ax.barh(y, cmp.Tg, xerr=[cmp.Tg - cmp.lo, cmp.hi - cmp.Tg], color=["darkcyan"] + ["orange"] * (len(cmp) - 1), capsize=5, height=0.6)
+ax.plot(st_med, np.full(len(st_med), y[0] + 0.42), "k|", ms=9, mew=1.5)
+ax.hlines(y[0] + 0.42, s_lo, s_hi, color="k", lw=1)
+ax.text(s_hi + 0.04, y[0] + 0.42, f"structural variants\n{s_lo:.2f}-{s_hi:.2f} Tg", va="center", fontsize=8)
+ax.set_xlim(0, s_hi * 1.3)
 ax.set_yticks(y); ax.set_yticklabels([e.replace("GFEI v3.0 oil and gas (2020), ", "GFEI v3.0 oil and gas (2020),\n") for e in cmp.estimate], fontsize=9); ax.set_xlabel("Annual methane emissions (Tg)")
 fig.tight_layout(); fig.savefig(os.path.join(HERE, "CM_vs_GFEI.png"), dpi=300); print("figures written")

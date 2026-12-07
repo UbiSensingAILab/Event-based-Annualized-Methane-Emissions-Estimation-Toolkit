@@ -97,5 +97,4 @@ svg = (f'<?xml version="1.0" encoding="UTF-8"?>\n<svg xmlns="http://www.w3.org/2
        f'font-family="Times New Roman, Times, serif" font-size="14" fill="#111">\n<defs><marker id="arrow" markerWidth="10" markerHeight="10" refX="9" refY="5" orient="auto" markerUnits="userSpaceOnUse">'
        f'<path d="M0,0 L10,5 L0,10 z" fill="#111"/></marker></defs>\n<rect width="{W}" height="{H}" fill="#fff"/>\n' + "\n".join(out) + "\n</svg>\n")
 open("Figure_S6_type1_workflow.svg", "w", encoding="utf8").write(svg)
-open("/private/tmp/claude-501/-Users-mo/d4a68a26-b8c9-40f9-b0a9-0383aab0c35f/scratchpad/fig_s6.html", "w", encoding="utf8").write(f'<html><head><meta charset="utf-8"></head><body style="margin:0">{svg[svg.find("<svg"):]}</body></html>')
 print("svg written")

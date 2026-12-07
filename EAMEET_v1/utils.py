@@ -117,6 +117,19 @@ def probability_of_detection(technology, wind_speed=None, wind_consider=False, m
                 return 1 - (1 + (((coeff_a / ws**coeff_b) * Q_sample**1.87)**2))**-1.5
             return pod_func
         else:  # logistic
+            # Low-rate check (reviewer round 2, minor comment 2). The published fits for Qube (Highwood 2022 CRTF),
+            # Sensirion (METEC ADED 2023) and Project Canary (METEC 2024), as given in the MiQ compatibility
+            # assessments, have a negative intercept, so POD -> 0.58, 0.58 and 0.84 as Q -> 0: nearly all of the smallest test releases were detected. The fit describes detection
+            # only over the tested range and says nothing about rates below the smallest release; applied to
+            # component-scale leaks below that range it would treat most of them as detected. Not used in the case
+            # studies or the validation; a warning is raised when such a curve is selected.
+            pod0 = 1.0 / (1.0 + np.exp(coeff_a))
+            if pod0 > 0.05:
+                import warnings
+                warnings.warn(f"wind-dependent logistic POD curve gives POD = {pod0:.2f} at zero emission rate: the "
+                              "published fit is valid only over the tested release rates and overstates detection "
+                              "below them. Restrict it to the tested range, or use pod_model='mdl_gated' (constant-POD "
+                              "path) or a user-defined curve for below-detection (Type 1) simulations.")
             def pod_func(Q_sample, ws=ws):
                 return 1 / (1 + np.exp(coeff_a - coeff_b * (Q_sample / ws)))
             return pod_func
@@ -195,7 +208,7 @@ def probability_of_detection(technology, wind_speed=None, wind_consider=False, m
         if wind_consider:
             if wind_speed is None:
                 raise ValueError("wind_speed is required when wind_consider=True")
-            POD = _create_pod_function_with_wind(-6.41, 0.505, wind_speed)
+            POD = _create_pod_function_with_wind(-0.308, 0.833, wind_speed)   # METEC ADED 2023 (MiQ assessment, 2024); was -6.41, 0.505
             MDL = _mdl_with_wind
         else:
             POD = 0.9
@@ -213,7 +226,7 @@ def probability_of_detection(technology, wind_speed=None, wind_consider=False, m
             MDL = _mdl_with_wind
         else:
             POD = 0.9
-            MDL = 0.2
+            MDL = 0.5   # 90% PoD reported by METEC (2024) in the MiQ assessment (0.2 is the per-wind-speed value)
             
     elif technology == "Long Path":
         POD = 0.9

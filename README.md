@@ -14,7 +14,7 @@ The Event-based Annualized Emission Estimation Toolkit (EAMEET) is designed to h
 - Quantify uncertainties in emission estimates
 - Visualize results with interactive charts and Sankey diagrams
 
-More details about this study can be found in Gao et al., 2025.
+More details about this study can be found in Gao et al. (under review; see Citation).
 
 ## Features
 
@@ -54,7 +54,7 @@ More details about this study can be found in Gao et al., 2025.
 
 ### Prerequisites
 
-- Python 3.8 or higher
+- Python 3.10 or higher (the manuscript runs used Python 3.13.9)
 - pip package manager
 
 ### Setup
@@ -62,7 +62,7 @@ More details about this study can be found in Gao et al., 2025.
 1. Clone the repository:
 ```bash
 git clone <repository-url>
-cd Emission-Estimation-Using-Emission-Events
+cd Event-based-Annualized-Emissions-Estimation-Toolkit
 ```
 
 2. Navigate to the application directory:
@@ -81,9 +81,13 @@ pip install -r requirements.txt
 - `pandas>=1.5.0` - Data manipulation
 - `numpy>=1.23.0` - Numerical computing
 - `scipy>=1.9.0` - Scientific computing
-- exact versions used for the manuscript: `EAMEET_v1/requirements-lock.txt`; release `EAMEET_v1/version.py`; run order `EAMEET_v1/RUNBOOK.md`
 - `plotly>=5.14.0` - Interactive visualizations
 - `netCDF4>=1.6.0` - For wind data support (NetCDF file reading)
+- `matplotlib`, `openpyxl`, `tabulate`, `pytest` - figures, case-study input, reports and tests
+
+Exact versions used for the manuscript: `EAMEET_v1/requirements-lock.txt`; extra packages for the case-study maps and
+figures (geopandas, shapely, Pillow, kaleido): `case study/requirements-casestudy.txt`. Release: `EAMEET_v1/version.py`
+(v1.0.3). Run order for every number, table and figure of the paper: `EAMEET_v1/RUNBOOK.md`.
 
 ## Usage
 
@@ -136,21 +140,32 @@ http://localhost:8050
 ## Project Structure
 
 ```
-Emission-Estimation-Using-Emission-Events/
-├── EAMEET_v1/                          # Main application directory
-│   ├── EAMEET_dash_app.py              # Main Dash application
+Event-based-Annualized-Emissions-Estimation-Toolkit/
+├── EAMEET_v1/                         # Toolkit
+│   ├── EAMEET_dash_app.py             # Dash application
 │   ├── components.py                  # UI components and layout
-│   ├── emission_event_converter.py    # Event conversion logic
-│   ├── simulations.py                  # Simulation functions
-│   ├── utils.py                       # Utility functions
-│   ├── requirements.txt               # Python dependencies
-│   ├── sample_leak_rate.csv          # Default leak rate data
-│   └── weather_permian.nc            # Default wind data (NetCDF)
-├── case study/                        # Case study notebooks and data
-│   ├── README.md                      # Case study documentation
-│   ├── *.ipynb                        # Jupyter notebooks
-│   ├── *.csv                          # Data files
-│   └── *.xlsx                         # Sample data files
+│   ├── emission_event_converter.py    # observations -> emission events (Allen's interval algebra, time-weighted rates)
+│   ├── simulations.py                 # Type 1 (below-MDL), Type 2 (renewal extrapolation), PRE duration simulation
+│   ├── annualize.py                   # joint Monte Carlo ensemble (annualize_cms, annualize_snapshot)
+│   ├── occupancy.py                   # event occupancy from detection records (Case Study 1)
+│   ├── utils.py                       # distribution fitting, probability of detection (Table S2)
+│   ├── version.py                     # release identifier (1.0.3)
+│   ├── validate_annual_truth.py       # synthetic-truth validation (SI Section S13)
+│   ├── validate_occupancy_recovery.py # occupancy recovery of the renewal process (SI Table S8)
+│   ├── validate_simulation.py         # robustness and sensitivity of the simulation functions (SI Section S8)
+│   ├── worked_examples_merging.py     # merging worked examples (SI Tables S1b, S1c)
+│   ├── test_*.py                      # pytest suite (126 tests)
+│   ├── validation_outputs/            # outputs of the validation scripts
+│   ├── README.md, QUICK_START.md, RUNBOOK.md, CHANGELOG.md, VALIDATION_GUIDE.md
+│   ├── requirements.txt, requirements-lock.txt
+│   ├── sample_leak_rate.csv           # component-scale leak rates (Rutherford et al., 2021; g/s)
+│   └── weather_permian.nc             # default wind data (NetCDF)
+├── case study/                        # Case studies 1 and 2 (see case study/README.md)
+│   ├── Case_study_No1.ipynb, cs1_*.py, cs1_outputs/
+│   ├── Case_study_No2.ipynb, cs2_*.py, cs2_outputs/
+│   ├── legacy_v1.0/                   # superseded notebooks of the previous version (not used in the paper)
+│   └── input data (Carbon Mapper, GFEI v3.0, shapefiles, Data_from_case_study_2.xlsx)
+├── docs/figures/                      # manuscript and SI figures
 ├── LICENSE                            # GPL v3 License
 └── README.md                          # This file
 ```
@@ -182,8 +197,19 @@ Core conversion logic:
 Simulation functions:
 - `simulate_below_mdl()`: Estimates emissions below detection limit
 - `extrapolation()`: Bootstrap simulation for unmeasured emissions
-- `simulate_duration_uncertainty()`: Duration uncertainty simulation
+- `simulate_duration_uncertainty()` / `sample_conditional_duration()`: detection-conditioned PRE durations
 - Parallel processing support for large iterations
+
+### `annualize.py`
+Annual totals from one joint Monte Carlo ensemble (Eqs. 10–13 of the paper):
+- `annualize_cms()`: CMS-monitored sites (inventory-based Type 1 term with the MDL-gated POD, Horvitz–Thompson
+  correction, class-stratified Type 2 extrapolation)
+- `annualize_snapshot()`: snapshot-surveyed sites (occupancy model, detection-conditioned durations)
+- `site_level_episodes()`: merges concurrent events so that site occupancy is the union of event hours
+
+### `occupancy.py`
+Event occupancy of a source from its detection and observation dates, corrected for the probability of detection
+and for sources selected by at least one detection (empirical-Bayes Beta prior).
 
 ### `utils.py`
 Utility functions:
@@ -193,24 +219,20 @@ Utility functions:
 
 ## Case Studies
 
-The repository includes two case studies demonstrating different use cases:
+### Case Study 1 — Carbon Mapper, Permian Basin, 2024
+- **Input**: 3,792 Carbon Mapper observations (1,321 quantified plumes and 2,471 null detections; GAO, Tanager-1 and
+  EMIT) of 629 oil and gas sources, compared with the GFEI v3.0 inventory
+- **Run**: `cs1_build_events.py` -> `Case_study_No1.ipynb` -> `cs1_joint_ensemble.py` -> `cs1_gfei_domain.py` ->
+  `cs1_figures.py` -> `cs1_figure5_composite.py`
+- **Result**: 1.68 Tg CH₄ [1.52, 1.87] for the detected-source cohort
 
-### Case Study 1
-- **Input**: 146 synthetic emission observations (CMS, flyover, OGI, venting)
-- **Notebooks**:
-  - `Emission_observations_to_emission_events_case_study_1.ipynb`: Event creation
-  - `Estimate_duration_and_rate_uncertainty_for_PRE_case_study_1.ipynb`: Uncertainty estimation
-  - `Emissions_from_unresolved_events_case_study_1.ipynb`: Unresolved events simulation
-  - `Event_sankey_diagram_case_study_1.ipynb`: Visualization
-  - `Plot_results_case_study_1.ipynb`: Results plotting
+### Case Study 2 — synthetic site with CMS, flyover, OGI and operational records
+- **Input**: 107 synthetic observations (`Data_from_case_study_2.xlsx`)
+- **Run**: `Case_study_No2.ipynb` (builds the events and runs `cs2_joint_ensemble.py`, `cs2_figure7.py` and the SI
+  analyses)
+- **Result**: 511.7 t CH₄ [250.3, 904.7] for 2024
 
-### Case Study 2
-- **Input**: 36 synthetic CMS observations
-- **Notebooks**:
-  - `Bootstrap_unresolved_events_case_study_2.ipynb`: Bootstrap simulation
-  - `Plot_results_case_study_2.ipynb`: Results plotting
-
-See `case study/README.md` for detailed documentation.
+See `case study/README.md` and `EAMEET_v1/RUNBOOK.md` for the full run order.
 
 ## NetCDF data
 
@@ -299,7 +321,7 @@ This project is licensed under the GNU General Public License v3.0 (GPL-3.0). Se
 
 If you use this toolkit in your research, please cite:
 
-Gao et al., 2025 (DOI to be added)
+Gao, M., Ashena, Z., Liang, S. H. L., Li, M. E., Kiaei, S., & Saeedi, S. An event-based annualized methane emission estimation methodology for upstream oil and gas facilities (under review; DOI to be added).
 
 ## Contributing
 

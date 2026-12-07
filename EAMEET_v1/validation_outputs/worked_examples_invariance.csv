@@ -1,0 +1,8 @@
+variant,n_records,n_events,duration_h,quantity_kg,rate_kg_h,uncertainty_kg_h
+"Example 1 as recorded (CMS-a, CMS-b)",2,1,20.0,310.0,15.5,3.023606797749979
+"Merge order reversed (CMS-b, CMS-a)",2,1,20.0,310.0,15.5,3.023606797749979
+CMS-b recorded twice (duplicate record),3,1,20.0,310.0,15.5,3.023606797749979
+CMS-a split at 06:00 into two consecutive records,3,1,20.0,310.0,15.5,3.023606797749979
+"Split, duplicated and reversed together",4,1,20.0,310.0,15.5,3.023606797749979
+"Example 3 as recorded (FLY-1, OGI-1, OGI-2)",3,1,10.0,62.0,6.2,1.180343120033044
+"Example 3, all six merge orders",3,1,10.0,62.0,6.2,1.180343120033044

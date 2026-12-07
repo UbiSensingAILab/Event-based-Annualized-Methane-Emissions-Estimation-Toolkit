@@ -10,6 +10,7 @@ This module contains all simulation-related functions:
 import numpy as np
 import pandas as pd
 import os
+import warnings
 from multiprocessing import Pool, cpu_count
 from utils import probability_of_detection
 from scipy.stats import lognorm, norm, uniform, expon, weibull_min, gamma
@@ -18,6 +19,7 @@ from scipy.stats import lognorm, norm, uniform, expon, weibull_min, gamma
 _leak_rates = None
 _leaks_dist = None
 _num_comps = None
+_sum_components = False
 
 # The Type 1 simulation integrates rate x duration with durations in HOURS and reports kg, so every
 # component-scale rate must be in kg/h when it is sampled. The bundled Rutherford et al. (2021) sample
@@ -26,69 +28,87 @@ G_PER_S_TO_KG_PER_H = 3.6
 LEAK_UNIT_FACTORS = {"kg/h": 1.0, "kg/hr": 1.0, "g/s": G_PER_S_TO_KG_PER_H}
 
 
-def _load_leak_data(leak_data=None, num_components=None, leak_units="kg/h"):
-    """Load leak rate data from CSV file (lazy loading) or use provided leak data
-    
+def _legacy_component_prior(n=10000):
+    """Generic component-count prior of EAMEET v1.0 (normal, mean 2,720, SD 800, truncated to [1, 5440]).
+
+    Retained only for reproducing v1.0 results. Multiplied by one component-scale draw it gives a mean
+    hypothetical rate of about 490 kg/h, i.e. a site-scale emission, which the synthetic-truth validation
+    (SI Section S13) showed to overstate the Type 1 term by an order of magnitude.
+    """
+    samples = np.random.normal(2720, 800, int(n * 1.5))
+    valid = samples[(samples >= 1) & (samples <= 5440)]
+    while len(valid) < n:
+        extra = np.random.normal(2720, 800, n)
+        valid = np.concatenate([valid, extra[(extra >= 1) & (extra <= 5440)]])
+    return valid[:n].astype(int)
+
+
+def _load_leak_data(leak_data=None, num_components=None, leak_units="kg/h",
+                    n_inventory=None, leak_frequency=None, n_samples=10000):
+    """Load the component-scale leak-rate sample and set the leaking-component model for this call.
+
     Args:
         leak_data: Optional list of component-scale leak rate values. If provided, uses this instead of
             loading from file. Values are in kg/h unless `leak_units` says otherwise.
         leak_units: Unit of `leak_data`: "kg/h" (default) or "g/s" (converted with the factor 3.6). The
             bundled sample_leak_rate.csv is always read as g/s (its column is named 'gpersec').
-        num_components: Optional sample (array) of the number of emitting components per hypothetical event,
-            e.g. drawn from a site-specific component count. The rate of a hypothetical event is a
-            component-scale rate drawn from `leak_data` times a draw from this sample. Default (None): the
-            generic prior of EAMEET v1.0, a normal distribution with mean 2,720 and SD 800 truncated to
-            [1, 5440] components, which the synthetic-truth validation (SI Section S12) found to govern the
-            Type 1 term; a site-specific count should be supplied whenever the site inventory is known.
+        n_inventory, leak_frequency: Recommended (v1.0.3). The site's component inventory and the
+            fraction of components leaking at any time. The number of concurrently leaking components of a
+            hypothetical event is drawn as Binomial(n_inventory, leak_frequency) (zero allowed) and the
+            event's site rate is the SUM of that many independent component-scale draws.
+        num_components: v1.0 interface. A sample of component counts; the hypothetical rate is ONE
+            component-scale draw multiplied by a draw from this sample.
+        If none of these is given, the v1.0 generic prior (`_legacy_component_prior`) is used with a
+        warning. The model is reset on every call, so a count passed to one call never carries over to a
+        later call.
     """
-    global _leak_rates, _leaks_dist, _num_comps
-    
+    global _leak_rates, _leaks_dist, _num_comps, _sum_components
+
     if leak_units not in LEAK_UNIT_FACTORS:
         raise ValueError(f"leak_units must be one of {sorted(LEAK_UNIT_FACTORS)}, got {leak_units!r}")
-    if num_components is not None:
-        _num_comps = np.maximum(np.asarray(num_components, dtype=float), 1.0)
     if _leaks_dist is None or leak_data is not None:
         if leak_data is not None:
-            # Use user-provided leak data, converted to kg/h
-            # Convert to numpy array and ensure values are positive
             leaks_array = np.array(leak_data, dtype=float) * LEAK_UNIT_FACTORS[leak_units]
-            # Replace zeros or negative values with 0.0001
             _leaks_dist = np.where(leaks_array <= 0, 0.0001, leaks_array)
-            _leak_rates = None  # Not needed when using user data
+            _leak_rates = None
         else:
-            # Load from default CSV file
-            # Get the directory where this file is located
             current_dir = os.path.dirname(os.path.abspath(__file__))
             csv_path = os.path.join(current_dir, "sample_leak_rate.csv")
-            
             if os.path.exists(csv_path):
                 _leak_rates = pd.read_csv(csv_path)
                 # The file stores g/s (column 'gpersec'); the simulation needs kg/h
                 leaks_array = _leak_rates["gpersec"].values * G_PER_S_TO_KG_PER_H
-                # Replace zeros with 0.0001 using numpy where
                 _leaks_dist = np.where(leaks_array == 0, 0.0001, leaks_array)
             else:
                 raise FileNotFoundError(f"Default leak data file not found: {csv_path}")
-        
-        # Component distribution - use rejection sampling more efficiently
-        # (only generate if not already set, or if using new leak data)
-        if num_components is None and (_num_comps is None or leak_data is not None):
-            mean = 2720  # Centered within the range of 1 and 5440
-            std_dev = 800  # Adjust for desired spread
-            
-            # Generate samples more efficiently using numpy
-            # Generate more samples than needed to account for rejection
-            samples_needed = 10000
-            # Generate ~1.5x samples to account for rejection (empirical)
-            samples_to_generate = int(samples_needed * 1.5)
-            samples = np.random.normal(mean, std_dev, samples_to_generate)
-            # Filter and clip to valid range
-            valid_samples = samples[(samples >= 1) & (samples <= 5440)]
-            # If we don't have enough, generate more
-            while len(valid_samples) < samples_needed:
-                additional = np.random.normal(mean, std_dev, samples_needed)
-                valid_samples = np.concatenate([valid_samples, additional[(additional >= 1) & (additional <= 5440)]])
-            _num_comps = valid_samples[:samples_needed].astype(int)
+
+    if n_inventory is not None:
+        if leak_frequency is None or not (0.0 < float(leak_frequency) <= 1.0):
+            raise ValueError("leak_frequency in (0, 1] is required with n_inventory")
+        inv = np.atleast_1d(np.asarray(n_inventory, dtype=float))
+        rng = np.random.default_rng(np.random.randint(0, 2**31))
+        n_tot = np.maximum(np.rint(inv[rng.integers(inv.size, size=n_samples)]), 0).astype(int)
+        _num_comps = rng.binomial(n_tot, float(leak_frequency))
+        _sum_components = True
+    elif num_components is not None:
+        _num_comps = np.maximum(np.asarray(num_components, dtype=float), 1.0)
+        _sum_components = False
+    else:
+        warnings.warn("simulate_below_mdl: no site component inventory given; using the EAMEET v1.0 generic "
+                      "prior (about 2,720 emitting components per hypothetical event), which overstates the "
+                      "Type 1 term (SI Section S13). Pass n_inventory and leak_frequency.", UserWarning, stacklevel=3)
+        _num_comps = _legacy_component_prior(n_samples)
+        _sum_components = False
+
+
+def _component_rate(leaks_dist, num_comps, sum_components):
+    """Site rate of one hypothetical event (kg/h)."""
+    n = int(np.random.choice(num_comps))
+    if sum_components:
+        if n <= 0:
+            return 0.0
+        return float(leaks_dist[np.random.randint(0, leaks_dist.size, size=n)].sum())
+    return float(np.random.choice(leaks_dist) * n)
 
 
 def _extrapolation_continuous_single_iteration(args):
@@ -516,7 +536,8 @@ def _simulate_below_mdl_single_iteration(args):
     covers is unresolved by construction. Detected and missed events both advance the clock by D.
     """
     (gap_segments, durations_dist, leaks_dist, num_comps,
-     pod_config_or_list, wind_speed, seed, coverage_offsets) = args
+     pod_config_or_list, wind_speed, seed, coverage_offsets) = args[:8]
+    sum_components = bool(args[8]) if len(args) > 8 else False
 
     # Handle both PODs_list (for sequential) and technologies_config (for parallel)
     if isinstance(pod_config_or_list, list) and len(pod_config_or_list) > 0:
@@ -561,7 +582,7 @@ def _simulate_below_mdl_single_iteration(args):
             elapsed = cum[i_seg + 1]
             continue
 
-        Q_sample = np.random.choice(leaks_dist) * np.random.choice(num_comps)
+        Q_sample = _component_rate(leaks_dist, num_comps, sum_components)
         # A hypothetical event never straddles an observed event: it is clipped to its gap segment.
         sampled_duration = float(np.random.choice(durations_dist))
         sampled_duration = min(sampled_duration, remaining_in_seg)
@@ -975,7 +996,8 @@ def _run_monte_carlo_simulation(
         # Parallel: ship picklable technologies_config (closures can't cross the process boundary).
         args_list = [
             (gap_segments, durations,
-             _leaks_dist, _num_comps, technologies_config, wind_speed, int(seed), coverage_offsets)
+             _leaks_dist, _num_comps, technologies_config, wind_speed, int(seed), coverage_offsets,
+             _sum_components)
             for seed in seeds
         ]
         num_workers = min(cpu_count(), mc_iterations)
@@ -986,7 +1008,8 @@ def _run_monte_carlo_simulation(
         unmeasured_emissions = []
         for seed in seeds:
             args = (gap_segments, durations,
-                   _leaks_dist, _num_comps, PODs_list, wind_speed, int(seed), coverage_offsets)
+                   _leaks_dist, _num_comps, PODs_list, wind_speed, int(seed), coverage_offsets,
+                   _sum_components)
             unmeasured_emissions.append(_simulate_below_mdl_single_iteration(args))
 
     return unmeasured_emissions
@@ -1047,7 +1070,7 @@ def _process_single_source(
     
     return (total_emissions, total_emissions_lower, total_emissions_upper,
             measured_emissions, measured_emissions_lower, measured_emissions_upper,
-            unmeasured_median, unmeasured_lower, unmeasured_upper)
+            unmeasured_median, unmeasured_lower, unmeasured_upper, unmeasured_emissions_array)
 
 
 def simulate_below_mdl(
@@ -1067,6 +1090,9 @@ def simulate_below_mdl(
     exclude_observed_events=True,
     num_components=None,
     leak_units="kg/h",
+    n_inventory=None,
+    leak_frequency=None,
+    return_draws=False,
 ):
     """
     Simulate emissions below the minimum detection limit (MDL) and combine with measured emissions.
@@ -1103,8 +1129,14 @@ def simulate_below_mdl(
                 each technology only tests the hypothetical events overlapping its own schedule.
         exclude_observed_events: If True (default) hours occupied by observed REs/PREs are removed from
                 the time budget, so emissions already represented by measured events are not simulated again.
-        num_components: Optional sample of the number of emitting components per hypothetical event (see
-                _load_leak_data); default is the generic prior (mean 2,720 components).
+        n_inventory, leak_frequency: site component inventory (scalar or sample) and the fraction of
+                components leaking; recommended. Each hypothetical event sums Binomial(n_inventory,
+                leak_frequency) component-scale draws (see _load_leak_data).
+        num_components: v1.0 interface (one component draw times a count); without any of these the v1.0
+                generic prior (mean 2,720 components) is used with a warning.
+        return_draws: if True, a 10th element is appended to the returned tuple: the array of Monte Carlo
+                draws of the unmeasured (below-MDL) emissions summed over sources (one value per iteration),
+                for joint Monte Carlo ensembles that pair this term with other terms iteration by iteration.
     
     Returns:
         Tuple of (total_emissions, lower_bound, upper_bound) where:
@@ -1113,7 +1145,8 @@ def simulate_below_mdl(
         - upper_bound: Upper 95% confidence bound for total emissions
     """
     # Load leak data if not already loaded, or use provided leak data
-    _load_leak_data(leak_data=leak_data, num_components=num_components, leak_units=leak_units)
+    _load_leak_data(leak_data=leak_data, num_components=num_components, leak_units=leak_units,
+                    n_inventory=n_inventory, leak_frequency=leak_frequency)
     
     # Handle technology/technologies parameter (support both single and multiple)
     if technologies is None or (isinstance(technologies, list) and len(technologies) == 0):
@@ -1146,6 +1179,7 @@ def simulate_below_mdl(
     final_unmeasured_emissions = 0
     final_unmeasured_emissions_lower = 0
     final_unmeasured_emissions_upper = 0
+    draws_all = None
     
     # Process each source
     for source in events['source'].unique():
@@ -1153,7 +1187,7 @@ def simulate_below_mdl(
         
         (total_emissions, total_emissions_lower, total_emissions_upper,
          measured_emissions, measured_emissions_lower, measured_emissions_upper,
-         unmeasured_median, unmeasured_lower, unmeasured_upper) = \
+         unmeasured_median, unmeasured_lower, unmeasured_upper, draws_src) = \
             _process_single_source(
                 source_events, start_time, end_time, total_hours,
                 durations, PODs_list, wind_speed, mc_iterations,
@@ -1172,10 +1206,14 @@ def simulate_below_mdl(
         final_unmeasured_emissions += unmeasured_median
         final_unmeasured_emissions_lower += unmeasured_lower
         final_unmeasured_emissions_upper += unmeasured_upper
+        draws_all = draws_src.astype(float) if draws_all is None else draws_all + draws_src
 
-    return (final_total_emissions, final_total_emissions_lower, final_total_emissions_upper,
-            final_measured_emissions, final_measured_emissions_lower, final_measured_emissions_upper,
-            final_unmeasured_emissions, final_unmeasured_emissions_lower, final_unmeasured_emissions_upper)
+    out = (final_total_emissions, final_total_emissions_lower, final_total_emissions_upper,
+           final_measured_emissions, final_measured_emissions_lower, final_measured_emissions_upper,
+           final_unmeasured_emissions, final_unmeasured_emissions_lower, final_unmeasured_emissions_upper)
+    if return_draws:
+        out = out + (np.zeros(max(int(mc_iterations), 1)) if draws_all is None else draws_all,)
+    return out
 
 
 def _prob_to_hourly_hazard(p, step_days=1.0):
@@ -1330,7 +1368,9 @@ def sample_conditional_duration(first_detection, last_detection, pnd_time, snd_t
     N, seed : int
         Monte-Carlo draws and RNG seed.
     nrr_interval_days : float
-        Step length (days) over which NRR applies; used to convert it to a hazard.
+        Step length (days) over which NRR applies; used to convert it to a hazard. The low-level default is 1
+        (NRR per day); the toolkit wrappers (simulate_duration_uncertainty / annualize_snapshot, visit_interval_days)
+        and both case studies pass 7 (weekly operator visits, Section S3).
     pnd_pod, snd_pod : float
         Probability of detection of the nearest null detections at the event's rate (1 = hard).
     pnd_fallbacks, snd_fallbacks : list of (datetime-like, float), optional
