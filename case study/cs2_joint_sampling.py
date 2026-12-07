@@ -5,38 +5,33 @@ class-stratified) sampling on the unmonitored-period (Type 2) extrapolation.
 Reviewer comment 4: independently sampling pooled rate and duration distributions can create
 combinations unsupported by the observed emission mechanisms; histograms alone do not establish
 independence. This script (i) reports the paired rate-duration statistics of both case studies,
-(ii) re-runs the Case Study 2 bootstrap with independent marginals (baseline), fitted marginals +
-empirical copula of the observed pairs, raw observed pairs, and class-stratified renewal processes
-(one per observation kind, each with its own occupancy), and (iii) draws the paired scatter figure.
+(ii) draws the paired scatter figure. The effect of the sampling scheme on the annual total is computed in
+the joint ensemble (cs2_joint_ensemble.py, variants of Table S16).
 
-Outputs: cs2_outputs/cs2_joint_sampling.{csv,md}, cs2_outputs/rate_duration_pairs.png
+Outputs: cs2_outputs/rate_duration_pair_statistics.csv, cs2_outputs/cs2_joint_sampling.md,
+cs2_outputs/rate_duration_pairs.png
 """
 import os, sys
 import numpy as np, pandas as pd
 import matplotlib
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt
-from scipy.stats import spearmanr, weibull_min
+from scipy.stats import spearmanr
 import multiprocessing as mp
 try:
     mp.set_start_method("fork", force=True)
 except RuntimeError:
     pass
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "EAMEET_v1"))
-from simulations import extrapolation, simulate_renewal_emissions_by_class
-from utils import fitting_distribution
 
 OUT = "cs2_outputs"; os.makedirs(OUT, exist_ok=True)
 MEASURED_START, MEASURED_END = pd.Timestamp("2024-01-01 00:00:00"), pd.Timestamp("2024-07-31 23:59:59")
 BOOT_START, YEAR_END = pd.Timestamp("2024-08-01 00:00:00"), pd.Timestamp("2024-12-31 23:59:59")
-MC_BOOT, SEED_UE, BOOT_FIT = 10_000, 99, "weibull"
+
 
 ev = pd.read_csv("emission_events_case_study_2.csv")
 rates = ev["rate"].to_numpy(float); durs = ev["duration"].to_numpy(float)
 obs_hours = (MEASURED_END - MEASURED_START).total_seconds() / 3600
-poe = min(1.0, float(durs.sum()) / obs_hours)
-rate_fit = {"type": BOOT_FIT, "params": fitting_distribution(rates, BOOT_FIT), "min": 0}
-dur_fit = {"type": BOOT_FIT, "params": fitting_distribution(durs, BOOT_FIT), "min": 0}
 
 # ------------------------------------------------------------------ paired statistics
 cs1 = pd.read_csv("CM_emission_events.csv")
@@ -52,56 +47,15 @@ for eq, g in cms.groupby("equipment_of_record"):
 _row("CS1: Carbon Mapper events", cs1.rate.values, cs1.duration.values)
 stats_df = pd.DataFrame(stats)
 
-# ------------------------------------------------------------------ bootstrap variants
-def summ(arr):
-    a = np.asarray(arr, float) / 1000
-    return float(np.median(a)), float(np.percentile(a, 2.5)), float(np.percentile(a, 97.5))
-
-rows = []
-np.random.seed(SEED_UE)
-b = extrapolation({"UNKNOWN": poe}, {"UNKNOWN": rates}, {"UNKNOWN": durs}, BOOT_START, YEAR_END, MC_BOOT,
-                  fitted_rate_dist=rate_fit, fitted_duration_dist=dur_fit)["UNKNOWN"]
-rows.append(("Independent Weibull marginals (baseline, Section 3.2)", *summ(b)))
-np.random.seed(SEED_UE)
-b = extrapolation({"UNKNOWN": poe}, {"UNKNOWN": rates}, {"UNKNOWN": durs}, BOOT_START, YEAR_END, MC_BOOT,
-                  fitted_rate_dist=rate_fit, fitted_duration_dist=dur_fit, sampling="paired")["UNKNOWN"]
-rows.append(("Weibull marginals + empirical copula of observed pairs", *summ(b)))
-np.random.seed(SEED_UE)
-b = extrapolation({"UNKNOWN": poe}, {"UNKNOWN": rates}, {"UNKNOWN": durs}, BOOT_START, YEAR_END, MC_BOOT,
-                  sampling="paired")["UNKNOWN"]
-rows.append(("Observed (rate, duration) pairs, no fit", *summ(b)))
-
-# class-stratified: one renewal process per observation kind, own occupancy, pairs within class
-total_hours = (YEAR_END - BOOT_START).total_seconds() / 3600
-classes = []
-for kind, g in ev.groupby("obs_kind"):
-    classes.append(dict(label=kind, occupancy=min(1.0, g.duration.sum() / obs_hours),
-                        rate_array=g.rate.to_numpy(float), duration_array=g.duration.to_numpy(float), paired=True))
-rng = np.random.default_rng(SEED_UE)
-cls = np.array([simulate_renewal_emissions_by_class(total_hours, classes, rng)[0] for _ in range(MC_BOOT)])
-rows.append(("Class-stratified (CMS / flyover / operational), pairs within class", *summ(cls)))
-# class-stratified without the single-event flyover class (its 'class' is one event)
-classes2 = [c for c in classes if c["label"] != "Flyover"]
-rng = np.random.default_rng(SEED_UE)
-cls2 = np.array([simulate_renewal_emissions_by_class(total_hours, classes2, rng)[0] for _ in range(MC_BOOT)])
-rows.append(("Class-stratified, flyover class excluded", *summ(cls2)))
-
-res = pd.DataFrame(rows, columns=["sampling", "UE_boot_t", "UE_boot_lo_t", "UE_boot_hi_t"])
-# annual total with the other components of the baseline run (RSS of one-sided deviations, Eqs. 12-13)
-cs = pd.read_csv(f"{OUT}/cs2_results_summary.csv").set_index("component")
-meas = cs.loc["Measured RE+PRE (all PREs via quadrature)"]; mdl = cs.loc["UE below-MDL (measured window)"]
-res["TOTAL_t"] = (meas.kg + mdl.kg) / 1000 + res.UE_boot_t
-res["TOTAL_lo_t"] = res.TOTAL_t - np.sqrt(((meas.kg - meas.lower_kg) / 1000) ** 2 + ((mdl.kg - mdl.lower_kg) / 1000) ** 2 + (res.UE_boot_t - res.UE_boot_lo_t) ** 2)
-res["TOTAL_hi_t"] = res.TOTAL_t + np.sqrt(((meas.upper_kg - meas.kg) / 1000) ** 2 + ((mdl.upper_kg - mdl.kg) / 1000) ** 2 + (res.UE_boot_hi_t - res.UE_boot_t) ** 2)
-res["change_pct"] = (res.TOTAL_t / res.TOTAL_t.iloc[0] - 1) * 100
-res.to_csv(f"{OUT}/cs2_joint_sampling.csv", index=False)
+# ------------------------------------------------------------------ outputs
+# The former comparison of pooled / paired / class-stratified Type 2 sampling (combined with the v1.0 quadrature
+# total of the retired notebook) is superseded by the joint-ensemble variants of cs2_joint_ensemble.py
+# (Table S16: pooled independent sampling, class-stratified headline, flyover class excluded).
 stats_df.to_csv(f"{OUT}/rate_duration_pair_statistics.csv", index=False)
 with open(f"{OUT}/cs2_joint_sampling.md", "w") as f:
-    f.write("## Paired rate-duration statistics\n\n" + stats_df.round(3).to_markdown(index=False) + "\n\n")
-    f.write(f"## CS2 unmonitored-period (Aug-Dec) extrapolation by sampling scheme (occupancy {poe:.3f}; classes: "
-            + ", ".join(f"{c['label']} phi={c['occupancy']:.3f} n={len(c['rate_array'])}" for c in classes) + ")\n\n")
-    f.write(res.round(1).to_markdown(index=False) + "\n")
-print(stats_df.round(3).to_string(index=False)); print(res.round(1).to_string(index=False))
+    f.write("## Paired rate-duration statistics (Spearman)\n\n" + stats_df.round(3).to_markdown(index=False) + "\n\n"
+            "Effect of the Type 2 sampling scheme on the Case Study 2 total: see cs2_joint_ensemble.md.\n")
+print(stats_df.round(3).to_string(index=False))
 
 # ------------------------------------------------------------------ figure
 fig, axes = plt.subplots(1, 2, figsize=(10.5, 4.6))

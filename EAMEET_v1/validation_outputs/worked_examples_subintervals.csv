@@ -1,0 +1,14 @@
+example,subinterval,active,rule,rate,uncertainty,mass,event_rate,event_unc,event_quantity,event_duration,former_rate
+Example 1,00:00-08:00,CMS-a,single observation,10.0,2.0,80.0,15.5,3.023606797749979,310.0,20.0,15.0
+Example 1,08:00-10:00,"CMS-a, CMS-b",replicates averaged,15.0,2.23606797749979,30.0,15.5,3.023606797749979,310.0,20.0,15.0
+Example 1,10:00-20:00,CMS-b,single observation,20.0,4.0,200.0,15.5,3.023606797749979,310.0,20.0,15.0
+Example 2,00:00-04:00,OGI-1,single observation,2.0,0.5,8.0,3.8,0.6686149805543993,38.0,10.0,2.5
+Example 2,04:00-10:00,"OGI-1, OGI-2",distinct features summed,5.0,0.7810249675906654,30.0,3.8,0.6686149805543993,38.0,10.0,2.5
+Example 3,00:00-02:00,OGI-1,single observation,2.0,0.5,4.0,6.2,1.180343120033044,62.0,10.0,5.666666666666667
+Example 3,02:00-04:00,"FLY-1, OGI-1","components summed, then averaged with the site measurement",7.0,1.5206906325745548,14.0,6.2,1.180343120033044,62.0,10.0,5.666666666666667
+Example 3,04:00-08:00,"FLY-1, OGI-1, OGI-2","components summed, then averaged with the site measurement",8.5,1.55,34.0,6.2,1.180343120033044,62.0,10.0,5.666666666666667
+Example 3,08:00-10:00,"OGI-1, OGI-2",distinct features summed,5.0,0.7810249675906654,10.0,6.2,1.180343120033044,62.0,10.0,5.666666666666667
+Example 4,00:00-06:00,CMS-a1,single observation,10.0,2.0,60.0,15.5,3.023606797749979,310.0,20.0,15.0
+Example 4,06:00-08:00,CMS-a2,single observation,10.0,2.0,20.0,15.5,3.023606797749979,310.0,20.0,15.0
+Example 4,08:00-10:00,"CMS-a2, CMS-b, CMS-b-dup",replicates averaged,15.0,2.23606797749979,30.0,15.5,3.023606797749979,310.0,20.0,15.0
+Example 4,10:00-20:00,"CMS-b, CMS-b-dup",replicates averaged,20.0,4.0,200.0,15.5,3.023606797749979,310.0,20.0,15.0

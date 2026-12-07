@@ -1,0 +1,12 @@
+{
+ "eameet": "1.0.3",
+ "reps": 200,
+ "sweep_reps": 100,
+ "mc": 1000,
+ "only": "grid",
+ "total_minutes": 3.70714050134023,
+ "machine": "arm64, 12 cores",
+ "python": "3.13.9",
+ "numpy": "2.3.5",
+ "pandas": "2.3.3"
+}

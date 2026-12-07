@@ -1,0 +1,12 @@
+# Extra packages for the case-study scripts, on top of ../EAMEET_v1/requirements-lock.txt.
+# Case Study 1 maps and GFEI comparison (cs1_gfei_domain.py, cs1_figures.py, cs1_figure4.py):
+geopandas==1.1.3
+shapely==2.1.2
+netCDF4==1.7.4
+# Figure composites (cs1_figure4.py, cs1_figure5_composite.py):
+Pillow==12.0.0
+# Sankey PNG export (cs2_sankey.py):
+kaleido==1.4.0
+# Running the notebooks headless:
+jupyter
+nbconvert==7.16.6

@@ -61,3 +61,15 @@ Event: duration 10 h, quantity 62.0 kg, resolved rate 6.20 kg/h (uncertainty 1.1
 | 10:00-20:00 | CMS-b, CMS-b-dup | replicates averaged | 20.00 | 200.0 |
 
 Event: duration 20 h, quantity 310.0 kg, resolved rate 15.50 kg/h (uncertainty 3.02 kg/h). Former rule (mean of the observed rates x union): 15.00 kg/h x 20 h = 300.0 kg.
+
+**Invariance through the full converter (convert_to_emission_event_model)**
+
+| Variant | Records | Events | Duration (h) | Quantity (kg) | Rate (kg/h) | Uncertainty (kg/h) |
+|---|---|---|---|---|---|---|
+| Example 1 as recorded (CMS-a, CMS-b) | 2 | 1 | 20.0 | 310.0 | 15.50 | 3.02 |
+| Merge order reversed (CMS-b, CMS-a) | 2 | 1 | 20.0 | 310.0 | 15.50 | 3.02 |
+| CMS-b recorded twice (duplicate record) | 3 | 1 | 20.0 | 310.0 | 15.50 | 3.02 |
+| CMS-a split at 06:00 into two consecutive records | 3 | 1 | 20.0 | 310.0 | 15.50 | 3.02 |
+| Split, duplicated and reversed together | 4 | 1 | 20.0 | 310.0 | 15.50 | 3.02 |
+| Example 3 as recorded (FLY-1, OGI-1, OGI-2) | 3 | 1 | 10.0 | 62.0 | 6.20 | 1.18 |
+| Example 3, all six merge orders | 3 | 1 | 10.0 | 62.0 | 6.20 | 1.18 |

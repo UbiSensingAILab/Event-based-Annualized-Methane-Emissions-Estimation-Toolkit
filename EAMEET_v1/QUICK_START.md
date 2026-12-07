@@ -113,7 +113,7 @@ You can select **multiple technologies** - an emission is detected if ANY techno
 ## Troubleshooting
 
 ### Application won't start
-- **Check Python version:** Python 3.8+ required
+- **Check Python version:** Python 3.10+ required
 - **Install dependencies:** `pip install -r requirements.txt`
 - **Port conflict:** If port 8050 is in use, the app will show an error
 
@@ -161,7 +161,7 @@ You can select **multiple technologies** - an emission is detected if ANY techno
 ## Getting Help
 
 If you encounter issues:
-1. Check the DEBUG_REPORT.md for known issues
+1. Check CHANGELOG.md and VALIDATION_GUIDE.md for known limitations and validated operating conditions
 2. Review error messages carefully
 3. Contact: mozhou.gao@ucalgary.ca
 

@@ -1,19 +1,19 @@
-"""Case Study 2 sensitivity analyses (reviewer comment 2: "show how these choices affect the annual total").
+"""Case Study 2 sensitivity analyses (round 1 comment 2; round 2 main comments 2 and 4).
 
-Every scenario re-runs the FULL pipeline (measured bands with Eq. 6 + below-MDL + bootstrap + total),
-because the flyover-PRE duration also feeds the below-MDL simulation and the bootstrap (occupancy and
-the fitted duration distribution), not only the measured term.
+Every scenario re-runs the FULL joint Monte Carlo ensemble of cs2_joint_ensemble.py (measured events with their
+errors, Type 1a/1b, class-stratified Type 2 re-derived from the perturbed events, all summed per iteration), because
+the flyover-PRE duration feeds the measured term AND the occupancy of the extrapolated flyover class.
 
 Scenario groups
-  A. Duration-model assumptions for the flyover-only PRE (re-simulated with sample_conditional_duration):
-     p_max of the null-repair rate (Fox et al. 2021 Eq. S1), the per-day misreading of NRR used by
-     EAMEET v1.0 before this revision, LPR halved/doubled, the succeeding cap (end of monitored window vs
-     last detection + 90 d), and the validity (POD) of the null detections.
-  B. CMS duration-multiplier range: 0.5-2x (~87 % interval of Daniels et al. 2024) vs 0.4-2.5x (~95 %).
-  C. Structural: leave the flyover PRE out; cap its duration at 7 / 14 / 30 / 60 d.
+  A. Duration-model assumptions for the flyover-only PRE (re-simulated with sample_conditional_duration; its
+     duration samples enter the ensemble): p_max of the null-repair rate (Fox et al. 2021 Eq. S1), the per-day
+     misreading of NRR used by EAMEET v1.0 before the first revision, LPR halved/doubled, the succeeding cap (end of
+     monitored window vs last detection + 90 d), and the validity (POD) of the null detections.
+  B. CMS duration factor: 95 % of factors within 0.5-2x vs 0.4-2.5x.
+  C. Structural: leave the flyover PRE out; cap its duration at 60 d. Caps of 7, 14 and 30 d (used before this
+     revision) are shorter than the 44-d detection span and cannot satisfy the single-event constraint of Section S3,
+     so they are no longer evaluated.
 
-Reads the regenerated baseline events (emission_events_case_study_2.csv) and the observation workbook
-(for the null-detection chain). The "Baseline" scenario reproduces the notebook total as a check.
 Writes cs2_outputs/cs2_sensitivity.{csv,md,png}.
 """
 import os, sys, multiprocessing as mp
@@ -66,144 +66,90 @@ def resim_flyover(events, p_max=P_MAX, lpr=LPR, cap="measured_end", pod=None, nr
     r = sample_conditional_duration(t_first, t_last, t_pnd, t_snd, LPR=lpr, NRR=nrr, N=N_DUR_SIM, seed=0,
                                     pnd_pod=pnd_pod, pnd_fallbacks=fallbacks, pnd_floor=MEASURED_START,
                                     nrr_interval_days=nrr_interval_days)
-    nd = r["sim_duration_h"]; st = r["sim_start_time"].floor("s")
-    e.at[i, "duration"] = nd; e.at[i, "quantity"] = rate * nd
-    e.at[i, "startTime"] = st.isoformat(); e.at[i, "endTime"] = (st + pd.to_timedelta(nd, unit="h")).floor("s").isoformat()
-    e.at[i, "sim_duration_lo"] = r["sim_duration_lo"]; e.at[i, "sim_duration_hi"] = r["sim_duration_hi"]
-    e.attrs["nrr"] = nrr; e.attrs["dur_h"] = nd
-    return e
+    return np.asarray(r["dur_samples"], float), nrr
 
 
-def annualize(events, cms_mult=CMS_DUR_MULT):
-    events = events.copy(); m_lo, m_hi = cms_mult
-    cms_m = events["duration_uncertainty_applied"].to_numpy(bool)
-    fly_m = events["start_end_simulated"].to_numpy(bool)
-    re_m  = (events["event_type"] == "RE").to_numpy(bool)
-    rel_q = (events["uncertainties"] / events["rate"]).to_numpy(float)
-    kind2 = {"CMS": UNC_PCT["CMS"], "Mixed": UNC_PCT["CMS"], "Flyover": UNC_PCT["Flyover"], "Operational": UNC_PCT["Operational"]}
-    rel_q = np.where(np.isfinite(rel_q), rel_q, events["obs_kind"].map(kind2).to_numpy(float))
-    def eq6(pt, rq, rdu, rdd): return pt*np.sqrt(rq**2+rdu**2), pt*np.sqrt(rq**2+rdd**2)
-    rss = lambda a: float(np.sqrt(np.sum(np.asarray(a)**2)))
-    # CMS PREs (Eq. 6 per event, RSS across events)
-    cms_base = (events.loc[cms_m, "rate"] * events.loc[cms_m, "duration"]).to_numpy(float)
-    cms_up_i, cms_dn_i = eq6(cms_base, rel_q[cms_m], m_hi-1.0, 1.0-m_lo)
-    cms_meas = float(cms_base.sum()); cms_up, cms_dn = rss(cms_up_i), rss(cms_dn_i)
-    # Flyover PRE
-    fly_pt = events.loc[fly_m, "quantity"].to_numpy(float)
-    fly_lo_i = (events.loc[fly_m,"rate"]*events.loc[fly_m,"sim_duration_lo"]).to_numpy(float)
-    fly_hi_i = (events.loc[fly_m,"rate"]*events.loc[fly_m,"sim_duration_hi"]).to_numpy(float)
-    with np.errstate(divide="ignore", invalid="ignore"):
-        fly_rup = np.where(fly_pt > 0, np.maximum(0.0, fly_hi_i-fly_pt)/fly_pt, 0.0)
-        fly_rdn = np.where(fly_pt > 0, np.maximum(0.0, fly_pt-fly_lo_i)/fly_pt, 0.0)
-    fly_up_i, fly_dn_i = eq6(fly_pt, rel_q[fly_m], fly_rup, fly_rdn)
-    fly_meas = float(fly_pt.sum()); fly_up, fly_dn = rss(fly_up_i), rss(fly_dn_i)
-    # REs (Eq. 3): quantification only
-    re_pt = events.loc[re_m, "quantity"].to_numpy(float)
-    re_fixed = float(re_pt.sum()); re_up = re_dn = rss(re_pt*rel_q[re_m])
-    pre_up = float(np.sqrt(cms_up**2+fly_up**2)); pre_dn = float(np.sqrt(cms_dn**2+fly_dn**2))
-    measured = re_fixed+cms_meas+fly_meas
-    meas_dn = float(np.sqrt(re_dn**2+pre_dn**2)); meas_up = float(np.sqrt(re_up**2+pre_up**2))
-    # below-MDL
-    ev = events.copy(); ev["source"]=ev["sourceLocation"]
-    ev["start_time"]=pd.to_datetime(ev["startTime"],format="ISO8601").dt.strftime("%Y-%m-%d %H:%M:%S")
-    ev["end_time"]  =pd.to_datetime(ev["endTime"],  format="ISO8601").dt.strftime("%Y-%m-%d %H:%M:%S")
-    np.random.seed(SEED_UE)
-    res = simulate_below_mdl(ev, MEASURED_START, MEASURED_END, mc_iterations=MC_MEASURED,
-                             technologies=[CMS_TECH], consider_wind=CONSIDER_WIND)
-    ue_mdl, ue_mdl_lo, ue_mdl_hi = res[6], res[7], res[8]
-    # bootstrap
-    rates=events["rate"].to_numpy(float); durs=events["duration"].to_numpy(float)
-    poe = min(1.0, float(durs.sum())/((MEASURED_END-MEASURED_START).total_seconds()/3600))
-    rate_fit={"type":BOOT_FIT,"params":fitting_distribution(rates,BOOT_FIT),"min":0}
-    dur_fit ={"type":BOOT_FIT,"params":fitting_distribution(durs, BOOT_FIT),"min":0}
-    np.random.seed(SEED_UE)
-    boot = extrapolation(prob_dist={"UNKNOWN":poe}, rate_dist={"UNKNOWN":rates},
-                         duration_dist={"UNKNOWN":durs}, start_time=BOOT_START, end_time=YEAR_END,
-                         MC=MC_BOOT, fitted_rate_dist=rate_fit, fitted_duration_dist=dur_fit)
-    b=np.asarray(boot["UNKNOWN"],float)
-    ue_boot, ue_boot_lo, ue_boot_hi = float(np.median(b)), float(np.percentile(b,2.5)), float(np.percentile(b,97.5))
-    # totals: deviations combined in quadrature (Eqs. 12-13), as in the notebook
-    total = measured+ue_mdl+ue_boot
-    total_dn = float(np.sqrt(meas_dn**2 + (ue_mdl-ue_mdl_lo)**2 + (ue_boot-ue_boot_lo)**2))
-    total_up = float(np.sqrt(meas_up**2 + (ue_mdl_hi-ue_mdl)**2 + (ue_boot_hi-ue_boot)**2))
-    return dict(RE=re_fixed, CMS=cms_meas, FLY=fly_meas, FLY_lo=fly_meas-fly_dn, FLY_hi=fly_meas+fly_up,
-                UE_mdl=ue_mdl, UE_boot=ue_boot, poe=poe, MEAS=measured, MEAS_lo=measured-meas_dn, MEAS_hi=measured+meas_up,
-                TOTAL=total, TOTAL_lo=total-total_dn, TOTAL_hi=total+total_up,
-                FLY_dur_h=float(events.loc[fly_m, "duration"].sum()) if fly_m.any() else 0.0,
-                NRR=float(events.attrs.get("nrr", np.nan)))
+import cs2_joint_ensemble as J                                   # noqa: E402
+_U1A = None
 
 
-def cap_flyover(events, cap_h):
-    e = events.copy()
-    for i in e.index[e["start_end_simulated"].astype(bool)]:
-        st = pd.to_datetime(e.at[i,"startTime"]); nd = min(float(e.at[i,"duration"]), cap_h)
-        e.at[i,"duration"]=nd; e.at[i,"quantity"]=e.at[i,"rate"]*nd
-        e.at[i,"endTime"]=(st+pd.to_timedelta(nd,unit="h")).floor("s").isoformat()
-        e.at[i,"sim_duration_lo"]=min(float(e.at[i,"sim_duration_lo"]), cap_h)
-        e.at[i,"sim_duration_hi"]=min(float(e.at[i,"sim_duration_hi"]), cap_h)
-    return e
+def annualize(dur_samples, cms_mult=CMS_DUR_MULT, drop_flyover=False):
+    """Joint ensemble with the flyover PRE duration drawn from `dur_samples` (headline settings otherwise)."""
+    global _U1A
+    if _U1A is None:
+        _U1A = J.type1a_draws(J.N_ITER)
+    kw = dict(ue1a=_U1A, dur_sigma=np.log(cms_mult[1]) / 1.96)
+    if drop_flyover:
+        kw.update(fly_samples=np.zeros(1), classes=np.where(J.FLY, None, J.CLS_EQUIP))
+    else:
+        kw.update(fly_samples=np.asarray(dur_samples, float))
+    D = J.run(**kw)
+    out = {}
+    for k in ("measured", "ue1", "ue2", "total"):
+        a = D[k]
+        out[k.upper()] = float(np.median(a)); out[k.upper() + "_lo"] = float(np.percentile(a, 2.5))
+        out[k.upper() + "_hi"] = float(np.percentile(a, 97.5))
+    fly_q = 0.0 if drop_flyover else float(J.RATE[J.FLY][0])
+    ds = np.zeros(1) if drop_flyover else np.asarray(dur_samples, float)
+    out.update(FLY=fly_q * float(np.median(ds)), FLY_lo=fly_q * float(np.percentile(ds, 2.5)),
+               FLY_hi=fly_q * float(np.percentile(ds, 97.5)), FLY_dur_h=float(np.median(ds)))
+    return out
 
 
-SCENARIOS = [  # (group, label, events-builder, cms_mult)
-    ("baseline", "Baseline (p_max 0.25, V 7 d, cap 31 Jul, POD 0.9, CMS 0.5-2x)", lambda: resim_flyover(BASE), CMS_DUR_MULT),
-    ("A", "p_max = 0 (no size-dependent repair)",            lambda: resim_flyover(BASE, p_max=0.0), CMS_DUR_MULT),
-    ("A", "p_max = 0.05",                                    lambda: resim_flyover(BASE, p_max=0.05), CMS_DUR_MULT),
-    ("A", "p_max = 0.10",                                    lambda: resim_flyover(BASE, p_max=0.10), CMS_DUR_MULT),
-    ("A", "p_max = 0.50",                                    lambda: resim_flyover(BASE, p_max=0.50), CMS_DUR_MULT),
+SCENARIOS = [  # (group, label, flyover-duration builder -> (samples, NRR), cms_mult, drop_flyover)
+    ("baseline", "Baseline (p_max 0.25, V 7 d, cap 31 Jul, POD 0.9, CMS 0.5-2x)", lambda: resim_flyover(BASE), CMS_DUR_MULT, False),
+    ("A", "p_max = 0 (no size-dependent repair)",            lambda: resim_flyover(BASE, p_max=0.0), CMS_DUR_MULT, False),
+    ("A", "p_max = 0.05",                                    lambda: resim_flyover(BASE, p_max=0.05), CMS_DUR_MULT, False),
+    ("A", "p_max = 0.10",                                    lambda: resim_flyover(BASE, p_max=0.10), CMS_DUR_MULT, False),
+    ("A", "p_max = 0.50",                                    lambda: resim_flyover(BASE, p_max=0.50), CMS_DUR_MULT, False),
     ("A", "NRR read as per-day probability (p_max 0.5; EAMEET v1.0 before revision)",
-          lambda: resim_flyover(BASE, p_max=0.50, nrr_interval_days=1.0), CMS_DUR_MULT),
-    ("A", "LPR x 0.5 (0.003 d^-1)",                          lambda: resim_flyover(BASE, lpr=0.003), CMS_DUR_MULT),
-    ("A", "LPR x 2 (0.012 d^-1)",                            lambda: resim_flyover(BASE, lpr=0.012), CMS_DUR_MULT),
-    ("A", "Cap = last detection + 90 d",                     lambda: resim_flyover(BASE, cap="extension"), CMS_DUR_MULT),
-    ("A", "Null-detection POD = 1.0 (hard bounds)",          lambda: resim_flyover(BASE, pod=1.0), CMS_DUR_MULT),
-    ("A", "Null-detection POD = 0.5",                        lambda: resim_flyover(BASE, pod=0.5), CMS_DUR_MULT),
-    ("B", "CMS multiplier 0.4-2.5x (~95 % interval)",        lambda: resim_flyover(BASE), (0.4, 2.5)),
-    ("C", "Drop flyover PRE (leave-one-out)",                lambda: BASE[~BASE.start_end_simulated.astype(bool)].copy(), CMS_DUR_MULT),
-    ("C", "Cap flyover duration at 7 d",                     lambda: cap_flyover(resim_flyover(BASE), 7*24), CMS_DUR_MULT),
-    ("C", "Cap flyover duration at 14 d",                    lambda: cap_flyover(resim_flyover(BASE), 14*24), CMS_DUR_MULT),
-    ("C", "Cap flyover duration at 30 d",                    lambda: cap_flyover(resim_flyover(BASE), 30*24), CMS_DUR_MULT),
-    ("C", "Cap flyover duration at 60 d",                    lambda: cap_flyover(resim_flyover(BASE), 60*24), CMS_DUR_MULT),
+          lambda: resim_flyover(BASE, p_max=0.50, nrr_interval_days=1.0), CMS_DUR_MULT, False),
+    ("A", "LPR x 0.5 (0.003 d^-1)",                          lambda: resim_flyover(BASE, lpr=0.003), CMS_DUR_MULT, False),
+    ("A", "LPR x 2 (0.012 d^-1)",                            lambda: resim_flyover(BASE, lpr=0.012), CMS_DUR_MULT, False),
+    ("A", "Cap = last detection + 90 d",                     lambda: resim_flyover(BASE, cap="extension"), CMS_DUR_MULT, False),
+    ("A", "Null-detection POD = 1.0 (hard bounds)",          lambda: resim_flyover(BASE, pod=1.0), CMS_DUR_MULT, False),
+    ("A", "Null-detection POD = 0.5",                        lambda: resim_flyover(BASE, pod=0.5), CMS_DUR_MULT, False),
+    ("B", "CMS duration factor 0.4-2.5x",                    lambda: resim_flyover(BASE), (0.4, 2.5), False),
+    ("C", "Drop flyover PRE (leave-one-out)",                lambda: (np.zeros(1), np.nan), CMS_DUR_MULT, True),
+    ("C", "Cap flyover duration at 60 d",
+          lambda: (lambda d, n: (np.minimum(d, 60 * 24.0), n))(*resim_flyover(BASE)), CMS_DUR_MULT, False),
 ]
 
-rows = []
-for grp, label, build, cms_mult in SCENARIOS:
-    ev = build()
-    res = annualize(ev, cms_mult)
-    rows.append({"group": grp, "scenario": label, **res})
-    print(f"[{grp}] {label:70s} FLY {res['FLY']/1000:6.1f} t  TOTAL {res['TOTAL']/1000:7.1f} t "
-          f"[{res['TOTAL_lo']/1000:.0f}, {res['TOTAL_hi']/1000:.0f}]", flush=True)
+if __name__ == "__main__":
+    rows = []
+    for grp, label, build, cms_mult, drop in SCENARIOS:
+        ds, nrr = build()
+        res = annualize(ds, cms_mult, drop_flyover=drop)
+        rows.append({"group": grp, "scenario": label, "NRR": nrr, **res})
+        print(f"[{grp}] {label:70s} FLY {res['FLY']/1000:6.1f} t  TOTAL {res['TOTAL']/1000:7.1f} t "
+              f"[{res['TOTAL_lo']/1000:.0f}, {res['TOTAL_hi']/1000:.0f}]", flush=True)
 
-df = pd.DataFrame(rows)
-for c in ["RE","CMS","FLY","FLY_lo","FLY_hi","UE_mdl","UE_boot","MEAS","MEAS_lo","MEAS_hi","TOTAL","TOTAL_lo","TOTAL_hi"]:
-    df[c+"_t"] = df[c]/1000
-df.to_csv(os.path.join(OUT, "cs2_sensitivity.csv"), index=False)
+    df = pd.DataFrame(rows)
+    for c in ["FLY", "FLY_lo", "FLY_hi", "MEASURED", "MEASURED_lo", "MEASURED_hi", "UE1", "UE2", "TOTAL", "TOTAL_lo", "TOTAL_hi"]:
+        df[c + "_t"] = df[c] / 1000
+    df.to_csv(os.path.join(OUT, "cs2_sensitivity.csv"), index=False)
 
-# ---- markdown table (SI) ----
-base = df.iloc[0]
-L = ["| Scenario | NRR per visit | Flyover PRE duration (h) | Flyover PRE (t), 95 % interval | Measured RE+PRE (t) | Annual total (t), 95 % interval | Change in total |",
-     "|---|---|---|---|---|---|---|"]
-for _, r in df.iterrows():
-    nrr = "-" if not np.isfinite(r["NRR"]) else f"{r['NRR']:.3f}"
-    L.append(f"| {r['scenario']} | {nrr} | {r['FLY_dur_h']:,.0f} | {r['FLY_t']:.1f} [{r['FLY_lo_t']:.1f}, {r['FLY_hi_t']:.1f}] | "
-             f"{r['MEAS_t']:.1f} | {r['TOTAL_t']:.1f} [{r['TOTAL_lo_t']:.0f}, {r['TOTAL_hi_t']:.0f}] | "
-             f"{(r['TOTAL']/base['TOTAL']-1)*100:+.0f} % |")
-open(os.path.join(OUT, "cs2_sensitivity.md"), "w").write("\n".join(L) + "\n")
-pd.set_option("display.width", 220, "display.max_columns", 30)
-print("\n" + "\n".join(L))
+    base = df.iloc[0]
+    L = ["| Scenario | NRR per visit | Flyover PRE duration (h, median) | Flyover PRE (t), 95 % interval | Measured RE+PRE (t) | Annual total (t), 95 % interval | Change in total |",
+         "|---|---|---|---|---|---|---|"]
+    for _, r in df.iterrows():
+        nrr = "-" if not np.isfinite(r["NRR"]) else f"{r['NRR']:.3f}"
+        L.append(f"| {r['scenario']} | {nrr} | {r['FLY_dur_h']:,.0f} | {r['FLY_t']:.1f} [{r['FLY_lo_t']:.1f}, {r['FLY_hi_t']:.1f}] | "
+                 f"{r['MEASURED_t']:.1f} | {r['TOTAL_t']:.1f} [{r['TOTAL_lo_t']:.0f}, {r['TOTAL_hi_t']:.0f}] | "
+                 f"{(r['TOTAL'] / base['TOTAL'] - 1) * 100:+.0f} % |")
+    open(os.path.join(OUT, "cs2_sensitivity.md"), "w").write("\n".join(L) + "\n")
+    print("\n" + "\n".join(L))
 
-# ---- figure ----
-comp=["RE","CMS","FLY","UE_mdl","UE_boot"]; labels=["RE (operational)","PRE CMS","PRE Flyover","UE below-MDL","UE bootstrap"]
-colors=["#4C72B0","#DD8452","#CC6677","#C44E52","#8172B3"]
-x=np.arange(len(df)); fig,ax=plt.subplots(figsize=(14,6.5)); bottom=np.zeros(len(df))
-for c,lab,col in zip(comp,labels,colors):
-    v=df[c].to_numpy()/1000; ax.bar(x,v,bottom=bottom,label=lab,color=col,edgecolor="black",lw=0.4); bottom+=v
-tot=df["TOTAL"].to_numpy()/1000
-ax.errorbar(x, tot, yerr=[tot-df["TOTAL_lo"].to_numpy()/1000, df["TOTAL_hi"].to_numpy()/1000-tot],
-            fmt="none", ecolor="black", capsize=4, lw=1.1)
-for xi,t in zip(x,tot): ax.text(xi, t+40, f"{t:,.0f}", ha="center", va="bottom", fontsize=8, fontweight="bold")
-short = [s.split(" (")[0] if len(s) > 34 else s for s in df["scenario"]]
-ax.set_xticks(x); ax.set_xticklabels(short, rotation=35, ha="right", fontsize=8)
-ax.set_ylabel("Emissions (tonnes)"); ax.set_title("Case Study 2 - sensitivity of the annual total to the duration assumptions")
-ax.legend(fontsize=8, loc="upper right"); fig.tight_layout()
-fig.savefig(os.path.join(OUT,"cs2_sensitivity.png"), dpi=150)
-print("\nwrote cs2_outputs/cs2_sensitivity.{csv,md,png}")
+    x = np.arange(len(df)); fig, ax = plt.subplots(figsize=(12, 5.5))
+    tot = df["TOTAL_t"].to_numpy()
+    ax.errorbar(x, tot, yerr=[tot - df["TOTAL_lo_t"].to_numpy(), df["TOTAL_hi_t"].to_numpy() - tot], fmt="o", color="k",
+                capsize=4, lw=1.1, label="annual total: ensemble median and 95 % interval")
+    ax.plot(x, df["MEASURED_t"], "s", color="#DD8452", label="measured RE + PRE (median)")
+    for xi, t in zip(x, tot):
+        ax.text(xi + 0.12, t, f"{t:,.0f}", va="center", fontsize=8)
+    short = [s.split(" (")[0] if len(s) > 34 else s for s in df["scenario"]]
+    ax.set_xticks(x); ax.set_xticklabels(short, rotation=35, ha="right", fontsize=8)
+    ax.set_ylabel("Emissions (tonnes)"); ax.set_title("Case Study 2: sensitivity of the annual total (joint ensemble)")
+    ax.legend(fontsize=8, loc="upper right"); fig.tight_layout()
+    fig.savefig(os.path.join(OUT, "cs2_sensitivity.png"), dpi=150)
+    print("\nwrote cs2_outputs/cs2_sensitivity.{csv,md,png}")

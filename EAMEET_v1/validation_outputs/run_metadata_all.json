@@ -1,7 +1,10 @@
 {
- "reps": 20,
+ "eameet": "1.0.3",
+ "reps": 200,
+ "sweep_reps": 100,
  "mc": 1000,
- "total_minutes": 9.729656330744426,
+ "only": "all",
+ "total_minutes": 301.00833897988,
  "machine": "arm64, 12 cores",
  "python": "3.13.9",
  "numpy": "2.3.5",

@@ -1,4 +1,4 @@
-## Paired rate-duration statistics
+## Paired rate-duration statistics (Spearman)
 
 | sample                      |   n |   spearman_rho |   p_value |   rate_median |   duration_median_h |
 |:----------------------------|----:|---------------:|----------:|--------------:|--------------------:|
@@ -11,12 +11,4 @@
 | CS2: CMS PREs, Separator-2  |  11 |         -0.455 |     0.16  |        29.79  |               8.1   |
 | CS1: Carbon Mapper events   | 806 |          0.327 |     0     |       242.656 |             333.668 |
 
-## CS2 unmonitored-period (Aug-Dec) extrapolation by sampling scheme (occupancy 0.583; classes: CMS phi=0.197 n=75, Flyover phi=0.335 n=1, Operational phi=0.051 n=10)
-
-| sampling                                                           |   UE_boot_t |   UE_boot_lo_t |   UE_boot_hi_t |   TOTAL_t |   TOTAL_lo_t |   TOTAL_hi_t |   change_pct |
-|:-------------------------------------------------------------------|------------:|---------------:|---------------:|----------:|-------------:|-------------:|-------------:|
-| Independent Weibull marginals (baseline, Section 3.2)              |       444.6 |          175.6 |         1425.9 |     804.6 |        514.3 |       1864.8 |          0   |
-| Weibull marginals + empirical copula of observed pairs             |       283.3 |           97.6 |          629.4 |     643.2 |        427.9 |       1173.5 |        -20.1 |
-| Observed (rate, duration) pairs, no fit                            |       242.3 |           23.8 |          468.6 |     602.3 |        358.1 |       1063.3 |        -25.1 |
-| Class-stratified (CMS / flyover / operational), pairs within class |       239.8 |           15.1 |          480.7 |     599.8 |        350   |       1068.2 |        -25.5 |
-| Class-stratified, flyover class excluded                           |        19.7 |           13   |           28.3 |     379.7 |        270.5 |        781.5 |        -52.8 |
+Effect of the Type 2 sampling scheme on the Case Study 2 total: see cs2_joint_ensemble.md.

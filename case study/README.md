@@ -1,231 +1,107 @@
-# Case Studies: Emission Estimation Using Emission Events
+# Case Studies
 
-This directory contains case studies demonstrating the process of estimating emissions using emission events. The case studies showcase different approaches to converting emission observations into emission events and estimating total emissions with uncertainty quantification.
+This folder reproduces the two case studies of Gao et al. (under review), "An event-based annualized methane emission
+estimation methodology for upstream oil and gas facilities", with EAMEET v1.0.3 (`../EAMEET_v1`). Every annual total is
+the median and 2.5th/97.5th percentiles of one joint Monte Carlo ensemble (Section 2.3.4 of the paper, Eqs. 10–13);
+component medians and bounds are never summed. The full run order, with seeds and the SI table and figure produced by
+each step, is in `../EAMEET_v1/RUNBOOK.md`.
 
-More details about this study can be found in Gao et al., 2025.
-
-## Overview
-
-The case studies demonstrate:
-- Conversion of emission observations to emission events
-- Temporal and spatial event merging using Allen's Interval Algebra
-- Uncertainty quantification for resolved (RE), partially resolved (PRE), and unresolved (UE) events
-- Comparison with bottom-up inventories (Global Fuel Exploitation Inventory - GFEI)
-- Integration of Carbon Mapper satellite data
-
-## Directory Structure
+## Contents
 
 ```
 case study/
-├── Notebooks/
-│   ├── Case_study_No1.ipynb                    # Case Study 1: Carbon Mapper data analysis
-│   ├── Results_compare_for_case_study_No1.ipynb # Case Study 1: Results comparison with GFEI
-│   ├── cs1_joint_ensemble.py                   # Case Study 1: joint Monte Carlo ensemble engine + dependence tests
-├── Input Data/
-│   ├── CM_sources.json                         # Carbon Mapper sources (GeoJSON)
-│   ├── CM_plumes.csv                           # Carbon Mapper plume detections
-│   ├── CM_emission_events.csv                  # Carbon Mapper emission events
-│   ├── Global_Fuel_Exploitation_Inventory_v3_2020_Oil_All.nc   # download; see repository README
-│   ├── Global_Fuel_Exploitation_Inventory_v3_2020_Gas_All.nc   # download; see repository README
-│   ├── Global_Fuel_Exploitation_Inventory_Oil_All_rsd.nc       # GFEI v1.0 oil relative standard deviation
-│   ├── Global_Fuel_Exploitation_Inventory_Gas_All_rsd.nc       # GFEI v1.0 gas relative standard deviation
-│   ├── cs1_gfei.py                                             # loads the four files, oil+gas totals and uncertainty
-│   └── shapefiles/                             # Geographic boundary files
-│       ├── Boundary_PermianBasin_StudyArea_NAD27.*  # Permian Basin study area
-│       └── Boundary_State_NAD27.*              # State boundaries
-└── Output Data/
-    ├── emission_events_case_study_2.csv        # Emission events for Case Study 2
-    └── total_emissions.csv                     # Total emissions estimates with uncertainties
-
+├── Case_study_No1.ipynb             # Case Study 1: occupancy model, joint ensemble, sensitivities, convergence
+├── cs1_build_events.py              # Carbon Mapper download -> observations and events (sector filter, all platforms)
+├── cs1_joint_ensemble.py            # Case Study 1 ensemble engine, headline, dependence (Table S12) and structural (Table S13) tests
+├── cs1_gfei.py, cs1_gfei_domain.py  # GFEI v3.0 totals, uncertainty and domain alignment
+├── cs1_figures.py, cs1_figure5_composite.py, cs1_figure4.py, cs1_figure_s9.py   # Figures 4, 5 and S9
+├── cs1_outputs/                     # Case Study 1 tables and figures
+├── Case_study_No2.ipynb             # Case Study 2: events, Figure 6, then runs the cs2_*.py scripts below
+├── cs2_joint_ensemble.py            # Case Study 2 joint ensemble (headline, Tables S16, S18)
+├── cs2_figure7.py                   # Figure 7
+├── cs2_sensitivity.py               # Table S14
+├── cs2_joint_sampling.py            # Table S15, Figure S13
+├── cs2_coverage_sweep.py            # Table S17, Figure S14
+├── cs2_figure_s7.py, cs2_figure_s10.py, cs2_sankey.py   # Figures S7, S10, S11
+├── cs2_outputs/                     # Case Study 2 tables and figures
+├── legacy_v1.0/                     # superseded notebooks of the previous version (not used in the paper)
+├── requirements-casestudy.txt       # extra packages for the maps and figure composites
+└── input data (below)
 ```
 
-## Case Study 1: Carbon Mapper Satellite Data Analysis
+## Case Study 1: Carbon Mapper, Permian Basin, 2024
 
-### Description
-This case study demonstrates the analysis of real-world satellite data from Carbon Mapper, converting plume detections into emission events and comparing results with the Global Fuel Exploitation Inventory (GFEI).
+3,792 Carbon Mapper observations (1,321 quantified plumes from GAO, Tanager-1 and EMIT, and 2,471 null detections) of
+629 oil and gas sources are converted into events. PRE durations are sampled from the detection-conditioned model with
+every null detection a soft bound valid with the POD of its platform at the event's rate; the occupancy of each source
+comes from its detection record (`../EAMEET_v1/occupancy.py`); unobserved hours are filled with the alternating renewal
+process. Result: **1.68 Tg CH₄ [1.52, 1.87]** for the detected-source cohort (not a complete inventory of the area),
+compared with GFEI v3.0 (0.95 Tg over the study polygon).
 
-### Notebooks
+Run order (from this folder):
 
-#### `Case_study_No1.ipynb`
-- **Purpose**: Processes Carbon Mapper satellite data to create emission observations and events
-- **Key Steps**:
-  1. Loads Carbon Mapper sources and plumes from JSON and CSV files
-  2. Joins plume and source data to create emission observations
-  3. Converts observations to emission events
-  4. Analyzes event characteristics (rates, durations, uncertainties)
-- **Input Files**:
-  - `CM_sources.json` - Carbon Mapper source locations and metadata
-  - `CM_plumes.csv` - Carbon Mapper plume detection data
-  - `CM_emission_events.csv` - Pre-processed emission events
-- **Output**: Emission events with resolved (RE) and partially resolved (PRE) classifications
+```bash
+python cs1_build_events.py
+jupyter nbconvert --to notebook --execute --inplace Case_study_No1.ipynb
+python cs1_joint_ensemble.py
+python cs1_gfei_domain.py        # needs geopandas
+python cs1_figures.py            # needs geopandas and the two steps above
+python cs1_figure5_composite.py
+python cs1_figure_s9.py
+```
 
-#### `cs1_joint_ensemble.py`
-- **Purpose**: Joint Monte Carlo ensemble of the Case Study 1 cohort total (imported by `Case_study_No1.ipynb`). In every
-  iteration the plume quantification errors (optionally shared within platform-day and/or by a platform-wide bias), the
-  event rates, optionally detection-conditioned event durations, the bootstrap-refit Weibull UE distributions, each
-  source's occupancy and the renewal UE draws are sampled before PRE + UE are summed over all sources. The central
-  estimate and 95% interval are percentiles of the ensemble of totals (never sums of component medians or bounds).
-- **Dependence tests**: `run_dependence_tests()` writes `cs1_outputs/cs1_dependence_tests.{csv,md}` (variants A-J).
-- **Run**: `python cs1_joint_ensemble.py [n_outer_headline] [n_outer_tests]` from this folder.
+Input files:
+- **`CM_sources.json`**, **`CM_plumes.csv`**: Carbon Mapper portal download for the study polygon, 1 January–31 December
+  2024 (source locations and plume emission rates with their reported 1σ uncertainties).
+- **`CM_emissions_observation.csv`**, **`CM_emission_events.csv`**: observations (detections and null detections) and
+  events written by `cs1_build_events.py`.
+- **`Global_Fuel_Exploitation_Inventory_v3_2020_{Oil,Gas}_All.nc`**: GFEI v3.0 (2020) oil and gas sector emissions
+  (IPCC 1B2; Scarpelli et al., 2025), Mg a⁻¹ km⁻² on the 0.1° grid, converted to kg per cell with the `area` variable.
+  These two files are about 100 MB each and are not stored in git; download them into this folder (see the repository README).
+- **`Global_Fuel_Exploitation_Inventory_{Oil,Gas}_All_rsd.nc`**: per-cell relative standard deviations of GFEI v1.0
+  (Scarpelli et al., 2020), applied to the v3.0 sector emissions because v3.0 ships no uncertainty layer (`cs1_gfei.py`).
+- **`shapefiles/`**: Permian Basin study area and state boundaries (NAD27).
 
-#### `Results_compare_for_case_study_No1.ipynb`
-- **Purpose**: Compares emission estimates with bottom-up inventory (GFEI)
-- **Key Steps**:
-  1. Loads emission event results from Case Study 1
-  2. Loads Global Fuel Exploitation Inventory (GFEI) data
-  3. Processes geographic boundaries (Permian Basin study area)
-  4. Creates spatial comparisons and visualizations
-  5. Generates comparison plots between top-down (event-based) and bottom-up (inventory) estimates
-- **Input Files**:
-  - `CM_emission_events.csv` - Emission events from Case Study 1
-  - GFEI v3.0 oil and gas sector files and GFEI v1.0 rsd files (see Input Data Files)
-  - `shapefiles/Boundary_PermianBasin_StudyArea_NAD27.shp` - Study area boundary
-  - `shapefiles/Boundary_State_NAD27.shp` - State boundaries
-- **Output**: Comparison visualizations and analysis
+Outputs: `total_emissions.csv` (per-source medians and intervals), `cs1_basin_total_ensemble.npy` (ensemble of basin
+totals), `cs1_outputs/` (tables S9–S13 and S19, Figure 5 panels, Figure S9).
 
-### Input Data Files
+## Case Study 2: synthetic site with CMS, flyover, OGI and operational records
 
-#### Carbon Mapper Data
-- **`CM_sources.json`**: GeoJSON file containing Carbon Mapper source locations with properties:
-  - Source coordinates (latitude, longitude)
-  - Plume IDs and counts
-  - Observation scene names
-  - Persistence metrics
-  - Emission rates and uncertainties
-  - Timestamp ranges
+107 synthetic observations of Site A (`Data_from_case_study_2.xlsx`; SI Tables S3–S6) are merged into 86 events
+(75 CMS-derived PREs, one flyover-only PRE, 10 REs). The site is monitored from 1 January to 31 July 2024. The annual
+total combines the measured events, the Type 1 term (inventory-based below-MDL components with the MDL-gated Qube POD,
+MDL 2 kg/h, plus the Horvitz–Thompson correction for missed CMS detections) and the Type 2 term (one renewal process per
+event class for 1 August–31 December). Result: **511.7 t CH₄ [250.3, 904.7]** (ensemble mean 522.6 t).
 
-- **`CM_plumes.csv`**: CSV file containing individual plume detections with:
-  - Plume IDs
-  - Emission rates (`emission_auto`)
-  - Emission uncertainties (`emission_uncertainty_auto`)
-  - Detection timestamps
+```bash
+jupyter nbconvert --to notebook --execute --inplace Case_study_No2.ipynb
+```
 
-- **`CM_emission_events.csv`**: Pre-processed emission events derived from Carbon Mapper data
+The notebook writes `emission_events_case_study_2.csv` (the input of every `cs2_*.py` script) and Figure 6
+(`cs2_outputs/cs2_distributions.png`), then runs the scripts listed above. Each script can be run on its own once the
+event file exists; `cs2_figure7.py` needs `cs2_joint_ensemble.py` first.
 
-#### Global Fuel Exploitation Inventory (GFEI)
-- **`Global_Fuel_Exploitation_Inventory_v3_2020_Oil_All.nc`** and **`..._Gas_All.nc`**: GFEI v3.0 (2020) oil and gas sector
-  emissions (IPCC 1B2; Scarpelli et al., 2025), Mg a⁻¹ km⁻² on the 0.1° grid, converted to kg per cell with the `area`
-  variable. These two files are not in the repository. Download them from
-  [doi:10.7910/DVN/HH4EUM](https://doi.org/10.7910/DVN/HH4EUM) into this folder (direct links are in the repository README).
-  The comparison uses their sum; the total-fuel-exploitation product is no longer used.
-- **`Global_Fuel_Exploitation_Inventory_Oil_All_rsd.nc`** and **`..._Gas_All_rsd.nc`**: per-cell relative standard
-  deviations of the GFEI v1.0 (2016) sector inventories (Scarpelli et al., 2020). GFEI v3.0 ships no uncertainty layer, so
-  these are applied to the v3.0 sector emissions (`cs1_gfei.py`, emission-weighted over cells and sectors).
+## Shared data files
 
-#### Geographic Data
-- **`shapefiles/`**: Contains shapefiles for geographic boundaries
-  - `Boundary_PermianBasin_StudyArea_NAD27.*` - Permian Basin study area boundary
-  - `Boundary_State_NAD27.*` - State boundaries (NAD27 coordinate system)
-
-## Case Study 2: Synthetic Multi-Scale Observations
-
-### Description
-This case study demonstrates the emission event framework using synthetic multi-scale emission observations, including different measurement technologies and temporal resolutions.
-
-### Notebooks
-
-#### `Case_study_No2_redone.ipynb`
-- **Purpose**: Builds the Site A events from `Data_from_case_study_2.xlsx`, infers the flyover PRE duration, runs the Type 1 and Type 2 UE simulations and writes `cs2_outputs/` (results summary, Figure 6 and 7 panels).
-
-### Input Data Files
-
-- **`Data_from_case_study_2.xlsx`**: Synthetic multi-scale observations of Site A (CMS alarms, flyover and OGI surveys, operational venting records; SI Tables S3–S6), read by `Case_study_No2_redone.ipynb`.
-
-### Output Data Files
-
-- **`emission_events_case_study_2.csv`**: Emission events converted from observations with:
-  - Event IDs (UUIDs)
-  - Rates, durations, and quantities
-  - Source locations
-  - Start and end times
-  - Merged observation IDs
-  - Event types (RE, PRE, UE)
-  - Uncertainty values
-
-- **`total_emissions.csv`**: Aggregated emission estimates with:
-  - Source identifiers
-  - Partially resolved event emissions (PRE) with uncertainty bounds
-  - Unresolved event emissions (UE) with uncertainty bounds
-  - Total emissions with lower and upper bounds
-
-## Shared Data Files
-
-The component-level leak-rate sample (`sample_leak_rate.csv`, Rutherford et al., 2021; g/s, converted to kg/h by the toolkit) and the ERA5 wind file (`weather_permian.nc`) live in `../EAMEET_v1/` and are loaded from there by the toolkit; the case-study folder no longer keeps copies.
-
-## Event Classifications
-
-The case studies classify emission events into three categories:
-
-1. **Resolved Events (RE)**: Events with both rate and duration fully observed
-   - Complete temporal and quantitative information
-   - Lower uncertainty compared to PRE and UE
-
-2. **Partially Resolved Events (PRE)**: Events with rate observed but duration uncertain
-   - Rate information available
-   - Duration estimated using Leak Production Rate (LPR) and Non-Repair Rate (NRR)
-   - Moderate uncertainty
-
-3. **Unresolved Events (UE)**: Events not directly observed
-   - Estimated using bootstrap methods or component-level leak data
-   - Highest uncertainty
-   - Critical for comprehensive emission inventories
+The component-scale leak-rate sample (`sample_leak_rate.csv`, Rutherford et al., 2021; g/s, converted to kg/h by the
+toolkit) and the wind file (`weather_permian.nc`) are in `../EAMEET_v1/`. Neither case study uses the wind file: the
+Case Study 2 POD is the MDL-gated curve without wind dependence.
 
 ## Dependencies
 
-The notebooks require the following Python packages (see `../EAMEET_v1/requirements.txt`):
-- `pandas` - Data manipulation
-- `numpy` - Numerical computing
-- `scipy` - Statistical distributions
-- `matplotlib` - Plotting
-- `netCDF4` - NetCDF file reading
-- `cartopy` - Geographic projections and mapping
-- `geopandas` - Geographic data processing
-- `xarray` - Multi-dimensional arrays
-- `rasterio` - Geospatial raster I/O
-- `shapely` - Geometric operations
+`../EAMEET_v1/requirements-lock.txt` (exact versions of the revision runs) plus `requirements-casestudy.txt`
+(geopandas, shapely and netCDF4 for the Case Study 1 maps; Pillow for figure composites; kaleido for the Sankey PNG).
+The scripts import the toolkit modules from `../EAMEET_v1` by relative path.
 
-Additionally, the notebooks import modules from the main EAMEET application:
-- `simulations` - Simulation functions
-- `utils` - Utility functions
-- `emission_event_converter` - Event conversion logic
+## Event classes
 
-## Usage
-
-1. **Navigate to the case study directory**:
-   ```bash
-   cd "case study"
-   ```
-
-2. **Ensure dependencies are installed**:
-   ```bash
-   cd ../EAMEET_v1
-   pip install -r requirements.txt
-   ```
-
-3. **Run notebooks in order**:
-   - For Case Study 1: Start with `Case_study_No1.ipynb`, then `Results_compare_for_case_study_No1.ipynb`
-   - For Case Study 2: Use `Case_study_No2_redone.ipynb` (events, duration model, UE simulations and Figure 7)
-
-4. **Note**: Some notebooks may reference data files that need to be generated by previous steps or the main EAMEET application.
-
-## Key Results
-
-The case studies demonstrate:
-- Successful conversion of multi-scale observations to emission events
-- Temporal merging using Allen's Interval Algebra
-- Uncertainty quantification across event types
-- Comparison with bottom-up inventories (GFEI)
-- Integration of satellite data (Carbon Mapper) with ground-based observations
+1. **Resolved events (RE)**: rate and duration both measured (operational records).
+2. **Partially resolved events (PRE)**: rate measured, duration inferred (CMS start/end with a 0.5–2× uncertainty, or
+   the detection-conditioned duration between null detections).
+3. **Unresolved events (UE)**: not observed; Type 1 during monitored periods (below the detection limit or missed),
+   Type 2 during unmonitored periods (extrapolated).
 
 ## Citation
 
-If you use these case studies in your research, please cite:
-
-Gao et al., 2025 (DOI to be added)
-
-## References
-
-- Rutherford et al., 2021 - Component-level leak rate datasets
-- Carbon Mapper - Satellite methane detection data
-- Global Fuel Exploitation Inventory (GFEI) - Bottom-up emission inventory
-- ERA5 - Weather reanalysis data
+Gao, M., Ashena, Z., Liang, S. H. L., Li, M. E., Kiaei, S., & Saeedi, S. An event-based annualized methane emission
+estimation methodology for upstream oil and gas facilities (under review; DOI to be added).

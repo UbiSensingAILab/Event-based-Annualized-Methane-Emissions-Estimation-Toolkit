@@ -1,56 +1,87 @@
 """
-Synthetic-truth validation of EAMEET v1.0 annual estimates (reviewer comment 7).
+Synthetic-truth validation of EAMEET annual estimates (SI Section S13; reviewer round 1 comment 7, round 2
+main comment 1).
 
-Full-year emission histories with KNOWN integrated mass are generated for a synthetic site, observations
-are simulated from them with specified sampling and detection behaviour, and EAMEET is run on the
-observations alone (it never sees the hidden history). Bias, error and empirical 95 %-interval coverage
-are reported against a simple baseline (persistence-weighted mean-rate annualization).
+Full-year emission histories with KNOWN integrated mass are generated for a synthetic site, observations are
+simulated from them with specified sampling and detection behaviour, and EAMEET is run on the observations
+alone (it never sees the hidden history). Bias, error and empirical 95 %-interval coverage (with Wilson
+binomial intervals) are reported against a simple baseline (persistence-weighted mean-rate annualization).
 
-Truth scenarios (3 equipment units per site; year 2024):
-  persistent     one long leak per unit (onset uniform in the year, duration median 60 d), nothing else
-  intermittent   Poisson arrivals of short, large events (median 6 h, median 150 kg/h) over a 0.5 kg/h baseline
-  seasonal       as 'intermittent', with the arrival intensity and rates modulated (+/- 80 %) by a winter-peaking
-                 annual cycle
+Truth (3 equipment units per site; year 2024). Every scenario contains
+  * a below-MDL fugitive population: an inventory of 300 components (100 per unit), each leaking all year with
+    probability 0.02 at a rate drawn from the component-scale sample of Rutherford et al. (2021) bundled with
+    the toolkit (median 0.018 kg/h, mean 0.18 kg/h); on average 6 leaking components, about 1 kg/h in total;
+plus one of five event processes:
+  persistent     one long leak per unit (onset uniform in the year, duration median 60 d, rate median 15 kg/h)
+  intermittent   Poisson arrivals (25 per year) of short, large events (median 6 h, median 150 kg/h) over a
+                 0.5 kg/h all-year baseline source on Unit-1
+  seasonal       as 'intermittent', with the arrival intensity and the rates modulated (+/- 80 %) by a winter-
+                 peaking annual cycle
   concurrent     three independent alternating-renewal units with heavy overlap (occupancy 0.4 each)
-  renewal        one unit, alternating renewal with Weibull durations and lognormal rates (the assumed model)
+  renewal        one unit, alternating renewal with Weibull durations and lognormal rates (the model assumed by
+                 the Type 2 extrapolation)
 
-Observation designs:
-  cms_full       CMS on every unit all year (Type 1 simulation only)
-  cms_campaign   CMS January-July, August-December extrapolated (Type 2 renewal), i.e. Case Study 2
-  fly_monthly    facility-scale snapshot survey every 30 d (12 per year), Case Study 1 pipeline
-  fly_bimonthly  snapshot survey every 61 d (6 per year)
-CMS: an event is detected with POD(Q) = 0.9 / (1 + (MDL/Q)^2.2) (MDL 2 kg/h), its rate is reported with a
-40 % lognormal error and its duration with a lognormal error whose 95 % range is 0.5-2x; events of one unit
-that overlap in time are reported as one alarm. Snapshot: the site rate at the survey instant is detected with
-the same POD form (MDL 10 kg/h) and reported with a 25 % error; a miss is a null detection.
-Baseline: snapshot designs -> mean detected rate x (detections / surveys) x hours in year; CMS designs ->
-observed alarm mass per monitored hour x hours in year.
+Observation designs
+  CMS: every true episode of a unit (overlapping events of one unit merged) and every leaking fugitive component
+  is detected with POD(Q) = 0.9 / (1 + exp(-2.2 log10(Q/MDL))), MDL 2 kg/h; its rate is reported with a mean-preserving
+  lognormal error (CV 40 %) and its duration with a mean-preserving lognormal error whose 95 % range is about 0.5-2x.
+  Snapshot: the site rate at the survey instant is detected with the same POD form (MDL 10 kg/h) and reported
+  with a mean-preserving 25 % error; a miss is a null detection. Survey phase is random.
 
-Sweeps (reviewer comment 7, Case Study 2): monitored-period length 1-12 months (does reduced coverage widen
-the interval?) and the CMS detection model assumed by EAMEET (flat POD 0.9; MDL-gated at the true MDL;
-MDL-gated at 2.5x the true MDL).
+Estimator configurations
+  cms_full_v10 / cms_campaign_v10     EAMEET v1.0 defaults as used in the first revision: flat POD 0.9 (the MDL
+                                      does not enter), generic component prior (about 2,720 emitting components
+                                      per hypothetical Type 1 event), pooled independent Type 2 sampling.
+  cms_full_rec / cms_campaign_rec     recommended (v1.0.3): MDL-gated POD at the technology MDL; Type 1a leaking
+                                      components from the site inventory (300 components, leak frequency 0.02);
+                                      Type 1b Horvitz-Thompson correction for missed detectable events; the
+                                      Type 1 rate carried into the unmonitored hours; class-stratified Type 2
+                                      (one renewal process per source).
+  cms_campaign_rec_pooled             recommended Type 1, pooled Type 2 (isolates the Type 2 sampling choice).
+  fly_*_bracket                       snapshot pipeline of Case Study 1 with the null-detection bracket duration.
+  fly_*_cond                          snapshot pipeline with the detection-conditioned duration (Section S3),
+                                      every null detection a soft bound valid with a flat POD of 0.9.
+  fly_*_condpod                       as fly_*_cond, each null valid with the survey POD at the event rate
+                                      (platform-aware soft bounds, the Case Study 1 headline configuration).
+  CMS campaign = monitored 1 January - 31 July, extrapolated 1 August - 31 December (Case Study 2 design).
 
-Usage:  python validate_annual_truth.py [--reps 20] [--out validation_outputs] [--quick]
-Outputs: annual_truth_replicates.csv, annual_truth_summary.csv, coverage_sweep.csv,
-         detection_model_sweep.csv, annual_truth_validation.png, coverage_sweep.png, run_metadata.json
+Sweeps
+  misspecification  recommended configuration with the leak frequency halved / doubled (leaking count x0.5 / x2)
+                    and the MDL assumed 2.5x too high, for the renewal and intermittent scenarios.
+  coverage          recommended configuration, CMS monitored for 1-12 months and the rest extrapolated.
+
+Usage:  python validate_annual_truth.py [--reps 200] [--sweep-reps 100] [--mc 1000] [--quick]
+                                        [--only all|grid|misspec|coverage|summarize]
+Outputs (validation_outputs/): annual_truth_replicates.csv, annual_truth_summary.csv,
+         annual_truth_components.csv, misspec_sweep_replicates.csv, misspec_sweep.csv,
+         coverage_sweep_replicates.csv, coverage_sweep.csv, annual_truth_validation.png, coverage_sweep.png,
+         run_metadata_<only>.json (e.g. run_metadata_all.json, run_metadata_grid.json)
 """
-import argparse, json, os, platform, sys, time
+import argparse, json, math, os, platform, sys, time
 import multiprocessing as mp
 try:
     mp.set_start_method("fork", force=True)
 except RuntimeError:
     pass
+import warnings
 import numpy as np
 import pandas as pd
 
 HERE = os.path.dirname(os.path.abspath(__file__)); sys.path.insert(0, HERE)
 from emission_event_converter import convert_to_emission_event_model
 from annualize import annualize_cms, annualize_snapshot, HOURS
+from version import __version__
+
+warnings.filterwarnings("ignore", message="simulate_below_mdl: no site component inventory")
 
 Y0, Y1 = pd.Timestamp("2024-01-01"), pd.Timestamp("2025-01-01")
 YEAR_H = HOURS(Y0, Y1)
+MON_END_CAMPAIGN = HOURS(Y0, "2024-08-01")
 UNITS = ["Unit-1", "Unit-2", "Unit-3"]
 CMS_MDL, FLY_MDL, PLATEAU, K = 2.0, 10.0, 0.9, 2.2
+INVENTORY_PER_UNIT, LEAK_FREQ = 100, 0.02
+N_INVENTORY = INVENTORY_PER_UNIT * len(UNITS)
+COMPONENT_RATES = pd.read_csv(os.path.join(HERE, "sample_leak_rate.csv"))["gpersec"].to_numpy(float) * 3.6
 
 
 def pod(q, mdl):
@@ -58,9 +89,9 @@ def pod(q, mdl):
     return PLATEAU / (1.0 + np.exp(-K * np.log10(q / mdl)))
 
 
-# ------------------------------------------------------------------ truth generators -> list of (unit, start_h, end_h, rate)
+# ------------------------------------------------------------------ truth generators -> list of (source, start_h, end_h, rate)
 def _renewal_unit(rng, unit, occupancy, dur_shape, dur_scale, rate_med, rate_sig, total_h=YEAR_H, rate_mod=None):
-    mean_d = dur_scale * __import__("math").gamma(1 + 1 / dur_shape)
+    mean_d = dur_scale * math.gamma(1 + 1 / dur_shape)
     mean_g = mean_d * (1 - occupancy) / occupancy
     t, out = -rng.exponential(mean_g), []
     while t < total_h:
@@ -96,13 +127,15 @@ def _poisson_events(rng, lam_per_year, intensity=None, rate_mod=None):
     return ev
 
 
+# The 0.5 kg/h baseline is a separate source (a CMS resolves the large events above it; merging it with them into
+# one year-long episode would make the detection of all Unit-1 events hinge on a single draw).
 def truth_intermittent(rng):
-    return [("Unit-1", 0.0, YEAR_H, 0.5)] + _poisson_events(rng, 25)
+    return [("Unit-1/base", 0.0, YEAR_H, 0.5)] + _poisson_events(rng, 25)
 
 
 def truth_seasonal(rng):
     season = lambda t: 1 + 0.8 * np.cos(2 * np.pi * (t - 15 * 24) / YEAR_H)   # peak mid-January
-    return [("Unit-1", 0.0, YEAR_H, 0.5)] + _poisson_events(rng, 25, intensity=season, rate_mod=season)
+    return [("Unit-1/base", 0.0, YEAR_H, 0.5)] + _poisson_events(rng, 25, intensity=season, rate_mod=season)
 
 
 def truth_concurrent(rng):
@@ -120,8 +153,22 @@ SCENARIOS = {"persistent": truth_persistent, "intermittent": truth_intermittent,
              "concurrent": truth_concurrent, "renewal": truth_renewal}
 
 
-def truth_mass(ev):
-    return float(sum((e - s) * q for _, s, e, q in ev))
+def fugitives(rng):
+    """Below-MDL fugitive population: each inventory component leaks all year with probability LEAK_FREQ."""
+    out = []
+    for u in UNITS:
+        n = rng.binomial(INVENTORY_PER_UNIT, LEAK_FREQ)
+        for j in range(n):
+            out.append((f"{u}/F{j}", 0.0, YEAR_H, float(COMPONENT_RATES[rng.integers(COMPONENT_RATES.size)])))
+    return out
+
+
+def make_truth(scenario, rng):
+    return SCENARIOS[scenario](rng) + fugitives(rng)
+
+
+def mass_in(ev, a=0.0, b=YEAR_H):
+    return float(sum(max(0.0, min(e, b) - max(s, a)) * q for _, s, e, q in ev))
 
 
 def site_rate_at(ev, t):
@@ -129,14 +176,21 @@ def site_rate_at(ev, t):
 
 
 # ------------------------------------------------------------------ observation models
+def _mp_lognormal(rng, sig):
+    """Mean-preserving lognormal error factor (E = 1): measurements are unbiased but noisy."""
+    return float(np.exp(rng.normal(-0.5 * sig * sig, sig)))
+
+
 def observe_cms(ev, rng, mon_start_h, mon_end_h, rate_cv=0.40, dur_sig=np.log(2) / 1.96):
-    """CMS alarms per unit inside [mon_start_h, mon_end_h): merge overlapping true events of a unit, detect
-    with POD(Q), report rate with lognormal error (CV ~ rate_cv) and duration with lognormal error."""
+    """CMS alarms inside [mon_start_h, mon_end_h). Overlapping events of one unit are one episode (time-weighted
+    rate); each leaking fugitive component is its own source. Each episode is detected with POD(Q), its rate is
+    reported with a lognormal error (CV rate_cv) and its duration with a lognormal error."""
     rows = []
-    for u in UNITS:
+    sources = sorted({s for s, *_ in ev})
+    for u in sources:
         iv = sorted([(max(s, mon_start_h), min(e, mon_end_h), q) for uu, s, e, q in ev if uu == u and e > mon_start_h and s < mon_end_h])
         merged = []
-        for s, e, q in iv:                            # concurrent events on one unit -> one true episode
+        for s, e, q in iv:
             if merged and s < merged[-1][1]:
                 ps, pe, pq = merged[-1]; ne = max(pe, e)
                 merged[-1] = (ps, ne, (pq * (pe - ps) + q * (e - s)) / (ne - ps))
@@ -145,8 +199,8 @@ def observe_cms(ev, rng, mon_start_h, mon_end_h, rate_cv=0.40, dur_sig=np.log(2)
         for n, (s, e, q) in enumerate(merged):
             if e - s <= 0 or rng.random() > pod(q, CMS_MDL):
                 continue
-            q_rep = q * np.exp(rng.normal(0, np.sqrt(np.log(1 + rate_cv ** 2))))
-            d_rep = (e - s) * np.exp(rng.normal(0, dur_sig))
+            q_rep = q * _mp_lognormal(rng, np.sqrt(np.log(1 + rate_cv ** 2)))
+            d_rep = (e - s) * _mp_lognormal(rng, dur_sig)
             st = Y0 + pd.Timedelta(hours=s); en = min(st + pd.Timedelta(hours=d_rep), Y0 + pd.Timedelta(hours=mon_end_h))
             if en <= st:
                 en = st + pd.Timedelta(minutes=5)
@@ -164,7 +218,7 @@ def observe_snapshot(ev, rng, every_days, rate_cv=0.25):
         ts = Y0 + pd.Timedelta(hours=t)
         if q > 0 and rng.random() < pod(q, FLY_MDL):
             k += 1
-            q_rep = q * np.exp(rng.normal(0, np.sqrt(np.log(1 + rate_cv ** 2))))
+            q_rep = q * _mp_lognormal(rng, np.sqrt(np.log(1 + rate_cv ** 2)))
             rows.append(dict(id=f"FLY-{n}", source="Site", rate=q_rep, unc=rate_cv * q_rep, start=None, end=None,
                              time=ts, obs_type="flyover", scale="site", feature="Site"))
         else:
@@ -179,7 +233,39 @@ MAPPING = {"id": "id", "rate": "rate", "source": "source", "uncertainties": "unc
            "feature": "feature"}
 
 
-# ------------------------------------------------------------------ estimators (blind: observations only)
+# ------------------------------------------------------------------ estimator configurations (blind: observations only)
+V10 = dict(technology="Qube", pod_model="flat", type2="pooled", pod_correction=False,
+           interval="quadrature")   # generic prior (no inventory), component medians + quadrature (Eqs. 10-13)
+REC = dict(technology="Qube", pod_model="mdl_gated", type2="by_class", n_inventory=N_INVENTORY, leak_frequency=LEAK_FREQ,
+           interval="joint", convention="sd")   # joint ensemble; the truth rate error is a 40 % CV (SD)
+
+DESIGNS = {
+    "cms_full_v10": dict(kind="cms", mon=(0.0, YEAR_H), kw=V10),
+    "cms_full_rec": dict(kind="cms", mon=(0.0, YEAR_H), kw=REC),
+    "cms_campaign_v10": dict(kind="cms", mon=(0.0, MON_END_CAMPAIGN), kw=V10),
+    "cms_campaign_rec": dict(kind="cms", mon=(0.0, MON_END_CAMPAIGN), kw=REC),
+    "cms_campaign_rec_pooled": dict(kind="cms", mon=(0.0, MON_END_CAMPAIGN), kw={**REC, "type2": "pooled"}),
+    "cms_full_rec_quad": dict(kind="cms", mon=(0.0, YEAR_H), kw={**REC, "interval": "quadrature"}),
+    "cms_campaign_rec_quad": dict(kind="cms", mon=(0.0, MON_END_CAMPAIGN), kw={**REC, "interval": "quadrature"}),
+    "fly_monthly_bracket": dict(kind="fly", every=30.0, duration_model="bracket"),
+    "fly_bimonthly_bracket": dict(kind="fly", every=61.0, duration_model="bracket"),
+    "fly_monthly_cond": dict(kind="fly", every=30.0, duration_model="conditional"),
+    "fly_bimonthly_cond": dict(kind="fly", every=61.0, duration_model="conditional"),
+    # null detections as soft bounds valid with the survey POD at the event rate (Case Study 1 headline, round 3)
+    "fly_monthly_condpod": dict(kind="fly", every=30.0, duration_model="conditional", rate_pod=True),
+    "fly_bimonthly_condpod": dict(kind="fly", every=61.0, duration_model="conditional", rate_pod=True),
+}
+
+MISSPEC = {
+    "recommended (inventory and MDL correct)": REC,
+    "leak frequency x0.5": {**REC, "leak_frequency": LEAK_FREQ / 2},
+    "leak frequency x2": {**REC, "leak_frequency": LEAK_FREQ * 2},
+    "MDL assumed 2.5x too high (5 kg/h)": {**REC, "technology": "define_technology", "mdl_define": 5.0, "pod_define": 0.9},
+    "no Horvitz-Thompson correction (Type 1a only)": {**REC, "pod_correction": False},
+    "v1.0 defaults": V10,
+}
+
+
 def estimate_cms(obs, mon_start_h, mon_end_h, seed, mc=1000, **kw):
     ms, me = Y0 + pd.Timedelta(hours=mon_start_h), Y0 + pd.Timedelta(hours=mon_end_h)
     if len(obs) == 0:
@@ -192,185 +278,213 @@ def estimate_cms(obs, mon_start_h, mon_end_h, seed, mc=1000, **kw):
     return r
 
 
-def estimate_snapshot(obs, k, m, seed, duration_model="bracket", n_outer=1000):
+def estimate_snapshot(obs, k, m, seed, duration_model="bracket", n_outer=1000, rate_pod=False):
     det = obs[obs.rate > 0]
     base = (det.rate.mean() * (k / m) * YEAR_H) if k > 0 else 0.0
     if k == 0:
         return dict(total=0.0, total_lo=0.0, total_hi=0.0, pre=0.0, ue=0.0, baseline=0.0, n_events=0, seconds=0.0)
     events = convert_to_emission_event_model(obs, MAPPING, time_column="time", emission_characteristics="intermittent")
-    r = annualize_snapshot(events, obs, Y0, Y1, k, m, duration_model=duration_model, n_outer=n_outer, seed=seed)
+    r = annualize_snapshot(events, obs, Y0, Y1, k, m, duration_model=duration_model, n_outer=n_outer, seed=seed,
+                           null_pod_fn=(lambda q: pod(q, FLY_MDL)) if rate_pod else None)
     r["baseline"] = base
     return r
 
 
-DESIGNS = {
-    "cms_full": dict(kind="cms", mon=(0.0, YEAR_H)),
-    "cms_campaign": dict(kind="cms", mon=(0.0, HOURS(Y0, "2024-08-01"))),
-    "cms_campaign_byclass": dict(kind="cms", mon=(0.0, HOURS(Y0, "2024-08-01")), kw=dict(type2="by_class")),
-    "fly_monthly": dict(kind="fly", every=30.0),
-    "fly_bimonthly": dict(kind="fly", every=61.0),
-}
+def _row(truth, r, **extra):
+    lo, hi = r["total_lo"], r["total_hi"]
+    return dict(**extra, truth_t=truth / 1e3, est_t=r["total"] / 1e3, est_mean_t=r.get("total_mean", r["total"]) / 1e3,
+                lo_t=lo / 1e3, hi_t=hi / 1e3,
+                baseline_t=r["baseline"] / 1e3, covered=bool(lo <= truth <= hi),
+                truth_below=bool(truth < lo), truth_above=bool(truth > hi),
+                rel_err=(r["total"] - truth) / truth, rel_err_baseline=(r["baseline"] - truth) / truth,
+                rel_width=(hi - lo) / truth, n_events=r.get("n_events", np.nan))
 
 
-def run_replicate(scenario, design, rep, mc=1000, cms_kw=None, duration_model="bracket"):
-    rng = np.random.default_rng(1000 * list(SCENARIOS).index(scenario) + rep)
-    ev = SCENARIOS[scenario](rng); truth = truth_mass(ev)
+def run_replicate(scenario, design, rep, mc=1000):
+    rng = np.random.default_rng(1000 * list(SCENARIOS).index(scenario) + rep)   # same truth for every design
+    ev = make_truth(scenario, rng); truth = mass_in(ev)
     d = DESIGNS[design]; t0 = time.time()
     if d["kind"] == "cms":
-        obs = observe_cms(ev, rng, *d["mon"])
-        r = estimate_cms(obs, *d["mon"], seed=rep, mc=mc, **{**d.get("kw", {}), **(cms_kw or {})})
-        n_obs = len(obs)
+        ms, me = d["mon"]
+        obs = observe_cms(ev, rng, ms, me)
+        r = estimate_cms(obs, ms, me, seed=rep, mc=mc, **d["kw"])
+        fug = [e for e in ev if "/F" in e[0]]
+        out = _row(truth, r, scenario=scenario, design=design, rep=rep, n_obs=len(obs),
+                   measured_t=r["measured"] / 1e3, ue1_t=r["ue1"] / 1e3, ue2_t=r["ue2"] / 1e3,
+                   ue1a_t=r.get("ue1a", r["ue1"]) / 1e3, ue1b_t=r.get("ue1b", 0.0) / 1e3,
+                   ue2_undetected_t=r.get("ue2_undetected", 0.0) / 1e3,
+                   truth_mon_t=mass_in(ev, ms, me) / 1e3, truth_unmon_t=mass_in(ev, me, YEAR_H) / 1e3,
+                   truth_fugitive_t=mass_in(fug) / 1e3)
     else:
         obs, k, m = observe_snapshot(ev, rng, d["every"])
-        r = estimate_snapshot(obs, k, m, seed=rep, duration_model=duration_model, n_outer=mc)
-        n_obs = int(k)
-    return dict(scenario=scenario, design=design, rep=rep, truth_t=truth / 1000, est_t=r["total"] / 1000,
-                lo_t=r["total_lo"] / 1000, hi_t=r["total_hi"] / 1000, baseline_t=r["baseline"] / 1000,
-                covered=bool(r["total_lo"] <= truth <= r["total_hi"]), n_obs=n_obs,
-                rel_err=(r["total"] - truth) / truth, rel_err_baseline=(r["baseline"] - truth) / truth,
-                rel_width=(r["total_hi"] - r["total_lo"]) / truth, seconds=time.time() - t0,
-                n_events=r.get("n_events", np.nan))
+        r = estimate_snapshot(obs, k, m, seed=rep, duration_model=d["duration_model"], n_outer=mc,
+                              rate_pod=d.get("rate_pod", False))
+        out = _row(truth, r, scenario=scenario, design=design, rep=rep, n_obs=int(k),
+                   measured_t=r.get("pre", np.nan) / 1e3, ue1_t=0.0, ue2_t=r.get("ue", np.nan) / 1e3,
+                   truth_mon_t=np.nan, truth_unmon_t=np.nan, truth_fugitive_t=np.nan)
+    out["seconds"] = time.time() - t0
+    return out
+
+
+# ------------------------------------------------------------------ summaries
+def wilson(k, n, z=1.96):
+    if n == 0:
+        return np.nan, np.nan
+    p = k / n; d = 1 + z * z / n; c = (p + z * z / (2 * n)) / d
+    h = z * math.sqrt(p * (1 - p) / n + z * z / (4 * n * n)) / d
+    return max(0.0, c - h), min(1.0, c + h)
 
 
 def summarize(df, by):
-    g = df.groupby(by)
-    out = pd.DataFrame({
-        "n": g.size(),
-        "truth_t_median": g.truth_t.median(),
-        "bias_pct": 100 * g.rel_err.mean(), "mae_pct": 100 * g.rel_err.apply(lambda x: x.abs().mean()),
-        "rmse_pct": 100 * g.rel_err.apply(lambda x: np.sqrt(np.mean(x ** 2))),
-        "median_rel_err_pct": 100 * g.rel_err.median(),
-        "coverage_95": g.covered.mean(), "rel_width_median": g.rel_width.median(),
-        "baseline_bias_pct": 100 * g.rel_err_baseline.mean(), "baseline_mae_pct": 100 * g.rel_err_baseline.apply(lambda x: x.abs().mean()),
-        "replicates_without_detection": g.n_obs.apply(lambda x: int((x == 0).sum())),
-        "seconds_per_replicate": g.seconds.mean(),
-    }).reset_index()
-    return out
+    rows = []
+    for key, g in df.groupby(by):
+        key = key if isinstance(key, tuple) else (key,)
+        n = len(g); e = g.rel_err.to_numpy(); eb = g.rel_err_baseline.to_numpy()
+        k = int(g.covered.sum()); lo, hi = wilson(k, n)
+        se = e.std(ddof=1) / math.sqrt(n) if n > 1 else np.nan
+        rows.append({**dict(zip(by, key)), "n": n, "truth_t_median": g.truth_t.median(),
+                     "bias_pct": 100 * e.mean(), "bias_ci_lo_pct": 100 * (e.mean() - 1.96 * se),
+                     "bias_ci_hi_pct": 100 * (e.mean() + 1.96 * se),
+                     "bias_of_mean_pct": 100 * ((g.est_mean_t - g.truth_t) / g.truth_t).mean() if "est_mean_t" in g else np.nan,
+                     "median_rel_err_pct": 100 * np.median(e), "mae_pct": 100 * np.abs(e).mean(),
+                     "rmse_pct": 100 * math.sqrt(np.mean(e ** 2)),
+                     "coverage_95": k / n, "coverage_ci_lo": lo, "coverage_ci_hi": hi,
+                     "truth_below_interval": g.truth_below.mean(), "truth_above_interval": g.truth_above.mean(),
+                     "rel_width_median": g.rel_width.median(),
+                     "baseline_bias_pct": 100 * eb.mean(), "baseline_mae_pct": 100 * np.abs(eb).mean(),
+                     "beats_baseline_frac": float((np.abs(e) < np.abs(eb)).mean()),
+                     "replicates_without_detection": int((g.n_obs == 0).sum()),
+                     "seconds_per_replicate": g.seconds.mean() if "seconds" in g else np.nan})
+    return pd.DataFrame(rows)
+
+
+def components(df):
+    c = df[df.design.str.startswith("cms")].groupby(["scenario", "design"]).agg(
+        n=("rep", "size"), truth_mon_t=("truth_mon_t", "mean"), measured_t=("measured_t", "mean"),
+        ue1_t=("ue1_t", "mean"), ue1a_t=("ue1a_t", "mean"), ue1b_t=("ue1b_t", "mean"),
+        truth_unmon_t=("truth_unmon_t", "mean"), ue2_t=("ue2_t", "mean"), ue2_undetected_t=("ue2_undetected_t", "mean"),
+        truth_fugitive_t=("truth_fugitive_t", "mean")).reset_index()
+    c["missed_in_monitored_t"] = c.truth_mon_t - c.measured_t          # what Type 1 should recover (+ measurement error)
+    c["monitored_error_t"] = c.measured_t + c.ue1_t - c.truth_mon_t
+    c["unmonitored_error_t"] = c.ue2_t - c.truth_unmon_t
+    return c
+
+
+def _log(tag, r):
+    print(f"{tag:55s} truth {r['truth_t']:8.1f} t  est {r['est_t']:8.1f} [{r['lo_t']:.0f}, {r['hi_t']:.0f}]  "
+          f"base {r['baseline_t']:8.1f}  {r.get('seconds', 0):.1f}s", flush=True)
 
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("--reps", type=int, default=20); ap.add_argument("--mc", type=int, default=1000)
+    ap.add_argument("--reps", type=int, default=200); ap.add_argument("--sweep-reps", type=int, default=100)
+    ap.add_argument("--mc", type=int, default=1000)
     ap.add_argument("--out", default=os.path.join(HERE, "validation_outputs")); ap.add_argument("--quick", action="store_true")
-    ap.add_argument("--only", default="all", choices=["all", "grid", "coverage", "detection"])
+    ap.add_argument("--only", default="all", choices=["all", "grid", "misspec", "coverage", "summarize"])
+    ap.add_argument("--designs", default="", help="comma-separated subset of DESIGNS for the grid; their rows replace "
+                    "those designs in an existing annual_truth_replicates.csv and all other rows are kept")
     a = ap.parse_args(); os.makedirs(a.out, exist_ok=True)
-    reps = 2 if a.quick else a.reps; mc = 200 if a.quick else a.mc
-    T0 = time.time()
+    reps = 3 if a.quick else a.reps; sreps = 3 if a.quick else a.sweep_reps; mc = 200 if a.quick else a.mc
+    T0 = time.time(); P = lambda f: os.path.join(a.out, f)
 
-    # 1. main grid
-    rows = []
-    for sc in (SCENARIOS if a.only in ("all", "grid") else []):
-        for ds in DESIGNS:
-            for rep in range(reps):
-                r = run_replicate(sc, ds, rep, mc=mc); rows.append(r)
-                print(f"{sc:12s} {ds:13s} rep {rep:2d}  truth {r['truth_t']:8.1f} t  est {r['est_t']:8.1f} "
-                      f"[{r['lo_t']:.0f}, {r['hi_t']:.0f}]  base {r['baseline_t']:8.1f}  {r['seconds']:.1f}s", flush=True)
-            if not a.quick:   # the Case Study 2 style conditional duration model for the snapshot designs
-                pass
-    if rows:
-        df = pd.DataFrame(rows); df.to_csv(os.path.join(a.out, "annual_truth_replicates.csv"), index=False)
-        summ = summarize(df, ["scenario", "design"]); summ.to_csv(os.path.join(a.out, "annual_truth_summary.csv"), index=False)
-        print(summ.round(3).to_string(index=False))
-    else:
-        summ = pd.read_csv(os.path.join(a.out, "annual_truth_summary.csv"))
+    # 1. main grid (same truth for every design within a scenario and replicate)
+    if a.only in ("all", "grid"):
+        rows = []
+        only = [d for d in a.designs.split(",") if d] or list(DESIGNS)
+        keep = pd.DataFrame()
+        if a.designs and os.path.exists(P("annual_truth_replicates.csv")):
+            keep = pd.read_csv(P("annual_truth_replicates.csv")); keep = keep[~keep.design.isin(only)]
+        for sc in SCENARIOS:
+            for ds in only:
+                for rep in range(reps):
+                    r = run_replicate(sc, ds, rep, mc=mc); rows.append(r); _log(f"{sc} {ds} rep {rep}", r)
+                pd.concat([keep, pd.DataFrame(rows)], ignore_index=True).to_csv(P("annual_truth_replicates.csv"),
+                                                                               index=False)   # checkpoint
+    # 2. misspecification of the Type 1 inputs (recommended configuration)
+    if a.only in ("all", "misspec"):
+        rows = []
+        for name, kw in MISSPEC.items():
+            for sc in ("renewal", "intermittent"):
+                for dsn, (ms, me) in (("cms_full", (0.0, YEAR_H)), ("cms_campaign", (0.0, MON_END_CAMPAIGN))):
+                    for rep in range(sreps):
+                        rng = np.random.default_rng(1000 * list(SCENARIOS).index(sc) + rep)
+                        ev = make_truth(sc, rng); truth = mass_in(ev)
+                        obs = observe_cms(ev, rng, ms, me); r = estimate_cms(obs, ms, me, seed=rep, mc=mc, **kw)
+                        row = _row(truth, r, model=name, scenario=sc, design=dsn, rep=rep, n_obs=len(obs),
+                                   ue1_t=r["ue1"] / 1e3, ue2_t=r["ue2"] / 1e3, measured_t=r["measured"] / 1e3)
+                        rows.append(row)
+                    print(f"misspec '{name}' {sc} {dsn} done", flush=True)
+            pd.DataFrame(rows).to_csv(P("misspec_sweep_replicates.csv"), index=False)
+    # 3. coverage sweep: CMS monitored for 1..12 months, rest extrapolated (recommended configuration)
+    if a.only in ("all", "coverage"):
+        rows = []
+        for months in ([2, 6, 12] if a.quick else [1, 2, 3, 4, 6, 8, 10, 12]):
+            me = HOURS(Y0, Y0 + pd.DateOffset(months=months))
+            for sc in ("renewal", "intermittent", "persistent"):
+                for rep in range(sreps):
+                    rng = np.random.default_rng(5000 + rep); ev = make_truth(sc, rng); truth = mass_in(ev)
+                    obs = observe_cms(ev, rng, 0.0, me); r = estimate_cms(obs, 0.0, me, seed=rep, mc=mc, **REC)
+                    rows.append(_row(truth, r, months=months, scenario=sc, rep=rep, n_obs=len(obs),
+                                     ue2_t=r["ue2"] / 1e3))
+            print(f"coverage sweep: {months} months done", flush=True)
+            pd.DataFrame(rows).to_csv(P("coverage_sweep_replicates.csv"), index=False)
 
-    # 1b. snapshot designs with the detection-conditioned duration model (Section S3) instead of the bracket
-    rows2 = []
-    for sc in (SCENARIOS if a.only in ("all", "grid") else []):
-        for ds in ("fly_monthly", "fly_bimonthly"):
-            for rep in range(reps):
-                r = run_replicate(sc, ds, rep, mc=mc, duration_model="conditional"); r["design"] = ds + "_cond"; rows2.append(r)
-    if rows2:
-        df2 = pd.DataFrame(rows2); df2.to_csv(os.path.join(a.out, "annual_truth_replicates_conditional.csv"), index=False)
-        summ2 = summarize(df2, ["scenario", "design"]); summ2.to_csv(os.path.join(a.out, "annual_truth_summary_conditional.csv"), index=False)
-        print(summ2.round(3).to_string(index=False))
-    else:
-        summ2 = pd.read_csv(os.path.join(a.out, "annual_truth_summary_conditional.csv"))
+    # 4. summaries and figures from whatever replicate files exist
+    df = pd.read_csv(P("annual_truth_replicates.csv"))
+    summ = summarize(df, ["scenario", "design"]); summ.to_csv(P("annual_truth_summary.csv"), index=False)
+    fly = df[df.design.str.startswith("fly") & (df.n_obs >= 3)]
+    if len(fly):
+        summarize(fly, ["scenario", "design"]).to_csv(P("annual_truth_summary_snapshot_k3.csv"), index=False)
+    comp = components(df); comp.to_csv(P("annual_truth_components.csv"), index=False)
+    print(summ.round(3).to_string(index=False)); print(comp.round(1).to_string(index=False))
+    if os.path.exists(P("misspec_sweep_replicates.csv")):
+        dm = pd.read_csv(P("misspec_sweep_replicates.csv"))
+        dms = summarize(dm, ["scenario", "design", "model"])
+        dms = dms.merge(dm.groupby(["scenario", "design", "model"]).ue1_t.mean().rename("ue1_t_mean").reset_index())
+        dms.to_csv(P("misspec_sweep.csv"), index=False); print(dms.round(3).to_string(index=False))
+    if os.path.exists(P("coverage_sweep_replicates.csv")):
+        cov = pd.read_csv(P("coverage_sweep_replicates.csv"))
+        covs = summarize(cov, ["scenario", "months"]); covs.to_csv(P("coverage_sweep.csv"), index=False)
+        print(covs.round(3).to_string(index=False))
 
-    # 2. coverage sweep: CMS monitored for 1..12 months, rest extrapolated
-    rows = []
-    for months in ([2, 6, 12] if a.quick else ([1, 2, 3, 4, 6, 8, 10, 12] if a.only in ("all", "coverage") else [])):
-        me = HOURS(Y0, pd.Timestamp("2024-01-01") + pd.DateOffset(months=months))
-        for sc in ("renewal", "intermittent", "persistent"):
-            for rep in range(reps):
-                rng = np.random.default_rng(5000 + rep); ev = SCENARIOS[sc](rng); truth = truth_mass(ev)
-                obs = observe_cms(ev, rng, 0.0, me); r = estimate_cms(obs, 0.0, me, seed=rep, mc=mc)
-                rows.append(dict(months=months, scenario=sc, rep=rep, truth_t=truth / 1000, est_t=r["total"] / 1000,
-                                 lo_t=r["total_lo"] / 1000, hi_t=r["total_hi"] / 1000, ue2_t=r["ue2"] / 1000,
-                                 covered=bool(r["total_lo"] <= truth <= r["total_hi"]),
-                                 rel_err=(r["total"] - truth) / truth, rel_width=(r["total_hi"] - r["total_lo"]) / truth,
-                                 rel_err_baseline=(r["baseline"] - truth) / truth))
-        print(f"coverage sweep: {months} months done", flush=True)
-    if rows:
-        cov = pd.DataFrame(rows); cov.to_csv(os.path.join(a.out, "coverage_sweep_replicates.csv"), index=False)
-    else:
-        cov = pd.read_csv(os.path.join(a.out, "coverage_sweep_replicates.csv"))
-    covs = cov.groupby(["scenario", "months"]).agg(n=("rep", "size"), bias_pct=("rel_err", lambda x: 100 * x.mean()),
-                                                   mae_pct=("rel_err", lambda x: 100 * x.abs().mean()),
-                                                   coverage_95=("covered", "mean"), rel_width_median=("rel_width", "median"),
-                                                   ue2_share=("ue2_t", "mean")).reset_index()
-    covs.to_csv(os.path.join(a.out, "coverage_sweep.csv"), index=False); print(covs.round(3).to_string(index=False))
-
-    # 3. CMS detection model assumed by EAMEET (truth: MDL-gated POD at MDL 2 kg/h)
-    rows = []
-    models = {"flat POD 0.9 (default)": dict(technology="Qube", pod_model="flat"),
-              "MDL-gated at true MDL (2 kg/h)": dict(technology="define_technology", mdl_define=2.0, pod_define=0.9, pod_model="mdl_gated"),
-              "MDL-gated at 2.5x true MDL (5 kg/h)": dict(technology="define_technology", mdl_define=5.0, pod_define=0.9, pod_model="mdl_gated"),
-              "flat POD 0.7": dict(technology="define_technology", mdl_define=2.0, pod_define=0.7, pod_model="flat"),
-              "flat POD 0.9, site-specific component count (300 +/- 100)": dict(
-                  technology="Qube", pod_model="flat", num_components=np.clip(np.random.default_rng(3).normal(300, 100, 10000), 1, None)),
-              "MDL-gated at true MDL, site-specific component count (300 +/- 100)": dict(
-                  technology="define_technology", mdl_define=2.0, pod_define=0.9, pod_model="mdl_gated",
-                  num_components=np.clip(np.random.default_rng(3).normal(300, 100, 10000), 1, None))}
-    for name, kw in (models.items() if a.only in ("all", "detection") else []):
-        for sc in ("renewal", "intermittent"):
-            for rep in range(reps):
-                rng = np.random.default_rng(9000 + rep); ev = SCENARIOS[sc](rng); truth = truth_mass(ev)
-                obs = observe_cms(ev, rng, 0.0, YEAR_H); r = estimate_cms(obs, 0.0, YEAR_H, seed=rep, mc=mc, **kw)
-                rows.append(dict(model=name, scenario=sc, rep=rep, truth_t=truth / 1000, est_t=r["total"] / 1000,
-                                 ue1_t=r["ue1"] / 1000, measured_t=r["measured"] / 1000,
-                                 lo_t=r["total_lo"] / 1000, hi_t=r["total_hi"] / 1000,
-                                 covered=bool(r["total_lo"] <= truth <= r["total_hi"]),
-                                 rel_err=(r["total"] - truth) / truth, rel_width=(r["total_hi"] - r["total_lo"]) / truth))
-        print(f"detection model '{name}' done", flush=True)
-    if rows:
-        dm = pd.DataFrame(rows); dm.to_csv(os.path.join(a.out, "detection_model_sweep_replicates.csv"), index=False)
-    else:
-        dm = pd.read_csv(os.path.join(a.out, "detection_model_sweep_replicates.csv"))
-    dms = dm.groupby(["scenario", "model"]).agg(n=("rep", "size"), bias_pct=("rel_err", lambda x: 100 * x.mean()),
-                                                mae_pct=("rel_err", lambda x: 100 * x.abs().mean()), coverage_95=("covered", "mean"),
-                                                ue1_t_mean=("ue1_t", "mean"), measured_t_mean=("measured_t", "mean"),
-                                                rel_width_median=("rel_width", "median")).reset_index()
-    dms.to_csv(os.path.join(a.out, "detection_model_sweep.csv"), index=False); print(dms.round(3).to_string(index=False))
-
-    # 4. figures
     import matplotlib; matplotlib.use("Agg"); import matplotlib.pyplot as plt
-    allsum = pd.concat([summ, summ2])
-    fig, axes = plt.subplots(1, 3, figsize=(15, 4.6))
-    designs = list(DESIGNS) + ["fly_monthly_cond", "fly_bimonthly_cond"]; scen = list(SCENARIOS)
-    x = np.arange(len(scen)); w = 0.8 / len(designs)
-    for j, ds in enumerate(designs):
-        s = allsum[allsum.design == ds].set_index("scenario").reindex(scen)
-        axes[0].bar(x + (j - (len(designs) - 1) / 2) * w, s.bias_pct, w, label=ds)
-        axes[1].bar(x + (j - (len(designs) - 1) / 2) * w, s.coverage_95, w, label=ds)
-        axes[2].bar(x + (j - (len(designs) - 1) / 2) * w, s.rel_width_median, w, label=ds)
-    for ax, t in zip(axes, ["Bias of the annual estimate (%)", "Empirical coverage of the 95 % interval", "Median relative width of the 95 % interval"]):
-        ax.set_xticks(x); ax.set_xticklabels(scen, rotation=20); ax.set_title(t, fontsize=10); ax.axhline(0, color="k", lw=0.5)
-    axes[1].axhline(0.95, color="r", ls="--", lw=0.8); axes[0].legend(fontsize=7)
-    fig.tight_layout(); fig.savefig(os.path.join(a.out, "annual_truth_validation.png"), dpi=150)
-    fig, axes = plt.subplots(1, 3, figsize=(13, 4))
-    for sc, g in covs.groupby("scenario"):
-        axes[0].plot(g.months, g.bias_pct, "o-", label=sc); axes[1].plot(g.months, g.rel_width_median, "o-", label=sc)
-        axes[2].plot(g.months, g.coverage_95, "o-", label=sc)
-    axes[0].set_ylabel("bias (%)"); axes[1].set_ylabel("median relative width of 95 % interval"); axes[2].set_ylabel("coverage")
-    axes[2].axhline(0.95, color="r", ls="--", lw=0.8)
-    for ax in axes:
-        ax.set_xlabel("months monitored by CMS (rest extrapolated)"); ax.legend(fontsize=8)
-    fig.tight_layout(); fig.savefig(os.path.join(a.out, "coverage_sweep.png"), dpi=150)
+    scen = list(SCENARIOS); x = np.arange(len(scen))
+    fig, axes = plt.subplots(2, 2, figsize=(14, 8.5))
+    for row, prefix in enumerate(("cms", "fly")):
+        dss = [d for d in DESIGNS if d.startswith(prefix)]; w = 0.8 / len(dss)
+        for j, ds in enumerate(dss):
+            s = summ[summ.design == ds].set_index("scenario").reindex(scen)
+            off = x + (j - (len(dss) - 1) / 2) * w
+            axes[row, 0].bar(off, s.bias_pct, w, label=ds,
+                             yerr=[s.bias_pct - s.bias_ci_lo_pct, s.bias_ci_hi_pct - s.bias_pct], capsize=2)
+            axes[row, 1].bar(off, s.coverage_95, w, label=ds,
+                             yerr=[s.coverage_95 - s.coverage_ci_lo, s.coverage_ci_hi - s.coverage_95], capsize=2)
+        axes[row, 0].set_ylabel("bias of annual estimate (%)"); axes[row, 0].axhline(0, color="k", lw=0.5)
+        axes[row, 1].set_ylabel("empirical coverage of 95 % interval"); axes[row, 1].axhline(0.95, color="r", ls="--", lw=0.8)
+        axes[row, 1].set_ylim(0, 1.05); axes[row, 0].legend(fontsize=7)
+        for ax in axes[row]:
+            ax.set_xticks(x); ax.set_xticklabels(scen, rotation=15)
+    axes[0, 0].set_title("CMS designs (error bars: 95 % CI of the mean)", fontsize=10)
+    axes[0, 1].set_title("CMS designs (error bars: Wilson 95 % interval)", fontsize=10)
+    axes[1, 0].set_title("Snapshot designs", fontsize=10); axes[1, 1].set_title("Snapshot designs", fontsize=10)
+    fig.tight_layout(); fig.savefig(P("annual_truth_validation.png"), dpi=150); plt.close(fig)
+    if os.path.exists(P("coverage_sweep.csv")):
+        fig, axes = plt.subplots(1, 3, figsize=(13, 4))
+        for sc, g in covs.groupby("scenario"):
+            axes[0].plot(g.months, g.bias_pct, "o-", label=sc); axes[1].plot(g.months, g.rel_width_median, "o-", label=sc)
+            axes[2].errorbar(g.months, g.coverage_95, yerr=[g.coverage_95 - g.coverage_ci_lo, g.coverage_ci_hi - g.coverage_95],
+                             fmt="o-", capsize=2, label=sc)
+        axes[0].set_ylabel("bias (%)"); axes[1].set_ylabel("median relative width of 95 % interval"); axes[2].set_ylabel("coverage")
+        axes[2].axhline(0.95, color="r", ls="--", lw=0.8)
+        for ax in axes:
+            ax.set_xlabel("months monitored by CMS (rest extrapolated)"); ax.legend(fontsize=8)
+        fig.tight_layout(); fig.savefig(P("coverage_sweep.png"), dpi=150); plt.close(fig)
 
-    meta = dict(reps=reps, mc=mc, total_minutes=(time.time() - T0) / 60, machine=f"{platform.machine()}, {os.cpu_count()} cores",
-                python=platform.python_version(), numpy=np.__version__, pandas=pd.__version__)
-    json.dump(meta, open(os.path.join(a.out, "run_metadata.json"), "w"), indent=1); print(meta)
+    if a.only != "summarize":
+        meta = dict(eameet=__version__, reps=reps, sweep_reps=sreps, mc=mc, only=a.only,
+                    total_minutes=(time.time() - T0) / 60, machine=f"{platform.machine()}, {os.cpu_count()} cores",
+                    python=platform.python_version(), numpy=np.__version__, pandas=pd.__version__)
+        json.dump(meta, open(P(f"run_metadata_{a.only}.json"), "w"), indent=1); print(meta)
 
 
 if __name__ == "__main__":

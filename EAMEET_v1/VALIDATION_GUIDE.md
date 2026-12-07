@@ -253,7 +253,7 @@ The below-MDL tests use a detection technology to determine the Probability of D
 | Kuva Systems | 3.5 |
 | Sensirion | 3.6 |
 | Aeromon | 0.1 |
-| Project Canary | 0.2 |
+| Project Canary | 0.5 |
 | Long Path | 0.06 |
 
 Pass `--mdl <value>` to override with a custom MDL.

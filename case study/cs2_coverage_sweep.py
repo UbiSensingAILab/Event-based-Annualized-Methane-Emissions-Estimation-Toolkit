@@ -8,8 +8,9 @@ gap hours, and the remainder of the year is extrapolated with the alternating re
 event occupancy, the fitted rate/duration distributions and the measured bands are recomputed for each
 cut-off. Reports the annual total, its 95 % interval and the relative width.
 
-Also reports Monte Carlo convergence and computational cost of the two simulations at the full coverage
-(MC = 1,000 ... 20,000). Outputs: cs2_outputs/cs2_coverage_sweep.{csv,md,png}, cs2_outputs/cs2_mc_convergence.csv
+Since v1.0.3 every cut-off runs the joint Monte Carlo ensemble of cs2_joint_ensemble.py (median and 2.5/97.5
+percentiles of the ensemble of totals). Monte Carlo convergence: cs2_joint_ensemble.py.
+Outputs: cs2_outputs/cs2_coverage_sweep.{csv,md,png}
 """
 import os, sys, time, platform, multiprocessing as mp
 try: mp.set_start_method("fork", force=True)
@@ -19,6 +20,7 @@ matplotlib.use("Agg"); import matplotlib.pyplot as plt
 HERE = os.path.dirname(os.path.abspath(__file__)); APP = os.path.join(os.path.dirname(HERE), "EAMEET_v1")
 OUT = os.path.join(HERE, "cs2_outputs"); sys.path.insert(0, APP)
 from simulations import simulate_below_mdl, extrapolation
+from annualize import site_level_episodes   # site occupancy = union of event hours (round-2 minor 1)
 from utils import fitting_distribution
 
 YEAR_START = pd.Timestamp("2024-01-01 00:00:00"); YEAR_END = pd.Timestamp("2024-12-31 23:59:59")
@@ -28,37 +30,42 @@ BASE = pd.read_csv(os.path.join(HERE, "emission_events_case_study_2.csv"))
 BASE["st"] = pd.to_datetime(BASE["startTime"], format="ISO8601"); BASE["en"] = pd.to_datetime(BASE["endTime"], format="ISO8601")
 
 
+import cs2_joint_ensemble as J                                   # noqa: E402
+from annualize import cms_joint_ensemble                         # noqa: E402
+from utils import probability_of_detection                       # noqa: E402
+FLY_DETECTIONS = [(pd.Timestamp("2024-05-22 19:40"), 153.43), (pd.Timestamp("2024-06-22 19:40"), 164.75),
+                  (pd.Timestamp("2024-07-05 19:14"), 138.56)]          # FLY-2..4 (detection time, kg/h)
+
+
 def annualize(events, mon_end, mc=10_000, seed=SEED_UE):
-    ev = events.copy(); mon_h = (mon_end - YEAR_START).total_seconds() / 3600
-    m_lo, m_hi = CMS_DUR_MULT; rss = lambda a: float(np.sqrt(np.sum(np.asarray(a, float) ** 2)))
-    rel_q = np.where(np.isfinite(ev["uncertainties"] / ev["rate"]), ev["uncertainties"] / ev["rate"],
-                     ev["obs_kind"].map(UNC_PCT)).astype(float)
-    pt = (ev["rate"] * ev["duration"]).to_numpy(float)
-    cms_m = ev["duration_uncertainty_applied"].astype(bool).to_numpy(); fly_m = ev["start_end_simulated"].astype(bool).to_numpy()
-    re_m = (ev["event_type"] == "RE").to_numpy()
-    rdu = np.where(cms_m, m_hi - 1, np.where(fly_m, np.maximum(0, ev["rate"] * ev["sim_duration_hi"] - pt) / np.where(pt > 0, pt, 1), 0.0))
-    rdd = np.where(cms_m, 1 - m_lo, np.where(fly_m, np.maximum(0, pt - ev["rate"] * ev["sim_duration_lo"]) / np.where(pt > 0, pt, 1), 0.0))
-    up = pt * np.sqrt(rel_q ** 2 + rdu ** 2); dn = pt * np.sqrt(rel_q ** 2 + rdd ** 2)
-    measured, m_up, m_dn = float(pt.sum()), rss(up), rss(dn)
+    """Joint Monte Carlo ensemble (cs2_joint_ensemble settings) for a monitored period truncated at `mon_end`."""
+    ev = events.reset_index(drop=True); mon_h = (mon_end - YEAR_START).total_seconds() / 3600
+    unmon_h = (YEAR_END - mon_end).total_seconds() / 3600
+    cms = ev["obs_kind"].eq("CMS").to_numpy(); fly = ev["start_end_simulated"].astype(bool).to_numpy()
+    is_re = ev["event_type"].eq("RE").to_numpy()
+    cls = np.where(cms, "CMS/" + ev["equipment_of_record"], np.where(is_re, "Operational", "Flyover"))
     e1 = ev.copy(); e1["source"] = "A"
     e1["start_time"] = e1["st"].dt.strftime("%Y-%m-%d %H:%M:%S"); e1["end_time"] = e1["en"].dt.strftime("%Y-%m-%d %H:%M:%S")
-    e1["quantity"] = pt
-    np.random.seed(seed); t0 = time.time()
-    r = simulate_below_mdl(e1, YEAR_START, mon_end, mc_iterations=mc, technologies=[CMS_TECH], consider_wind=False)
-    ue1, ue1_lo, ue1_hi = r[6], r[7], r[8]; t1 = time.time() - t0
-    rates = ev["rate"].to_numpy(float); durs = ev["duration"].to_numpy(float)
-    phi = min(1.0, float(durs.sum()) / mon_h)
-    rate_fit = {"type": BOOT_FIT, "params": fitting_distribution(rates, BOOT_FIT), "min": 0}
-    dur_fit = {"type": BOOT_FIT, "params": fitting_distribution(durs, BOOT_FIT), "min": 0}
-    np.random.seed(seed); t0 = time.time()
-    b = np.asarray(extrapolation({"UNKNOWN": phi}, {"UNKNOWN": rates}, {"UNKNOWN": durs}, mon_end, YEAR_END, mc,
-                                 fitted_rate_dist=rate_fit, fitted_duration_dist=dur_fit)["UNKNOWN"], float)
-    ue2, ue2_lo, ue2_hi = float(np.median(b)), float(np.percentile(b, 2.5)), float(np.percentile(b, 97.5)); t2 = time.time() - t0
-    total = measured + ue1 + ue2
-    dn_t = float(np.sqrt(m_dn ** 2 + (ue1 - ue1_lo) ** 2 + (ue2 - ue2_lo) ** 2)); up_t = float(np.sqrt(m_up ** 2 + (ue1_hi - ue1) ** 2 + (ue2_hi - ue2) ** 2))
-    return dict(measured=measured, ue1=ue1, ue1_lo=ue1_lo, ue1_hi=ue1_hi, ue2=ue2, ue2_lo=ue2_lo, ue2_hi=ue2_hi, phi=phi,
-                total=total, total_lo=total - dn_t, total_hi=total + up_t, n_events=len(ev), sec_type1=t1, sec_type2=t2,
-                mc_se_ue2=1.2533 * float(np.std(b)) / np.sqrt(mc))
+    e1["quantity"] = ev["rate"] * ev["duration"]
+    np.random.seed(seed)
+    r = simulate_below_mdl(e1, YEAR_START, mon_end, mc_iterations=mc, technologies=[CMS_TECH], pod_model="mdl_gated",
+                           n_inventory=J.N_INV, leak_frequency=J.LEAK_FREQ, exclude_observed_events=False, return_draws=True)
+    dur_samples = None
+    if fly.any():   # flyover PRE re-simulated from the detections made before the cut-off, bounded by the cut-off
+        det = [(t, q) for t, q in FLY_DETECTIONS if t <= mon_end]
+        q_fly = float(np.mean([q for _, q in det]))
+        ev.loc[fly, "rate"] = q_fly; ev.loc[fly, "uncertainties"] = q_fly * 0.25 / np.sqrt(len(det))
+        dur_samples = {int(np.flatnonzero(fly)[0]): J.flyover_duration_samples(t_last=det[-1][0], t_snd=mon_end, rate=q_fly)[0]}
+    pod_fn, mdl = probability_of_detection(technology=CMS_TECH, pod_model="mdl_gated")
+    D = cms_joint_ensemble(ev["rate"].to_numpy(float), ev["duration"].to_numpy(float),
+                           (ev["uncertainties"] / ev["rate"]).to_numpy(float), is_re, cms, cls, mon_h, unmon_h,
+                           n_iter=mc, seed=seed, ue1a_draws=np.asarray(r[9], float), pod_fn=pod_fn, mdl=mdl,
+                           dur_sigma=np.log(CMS_DUR_MULT[1]) / 1.96, dur_samples=dur_samples,
+                           convention="halfwidth95", ht_mask=cms)
+    S = D["summary"]
+    return dict(measured=S["measured"]["median"], ue1=S["ue1"]["median"], ue2=S["ue2"]["median"],
+                phi=min(1.0, float(site_level_episodes(pd.DataFrame(dict(startTime=ev["st"], endTime=ev["en"], rate=ev["rate"])), YEAR_START, mon_end)["duration"].sum()) / mon_h), total=S["total"]["median"],
+                total_lo=S["total"]["lo"], total_hi=S["total"]["hi"], n_events=len(ev))
 
 
 def truncate(cut):
@@ -93,13 +100,4 @@ if __name__ == "__main__":
     ax.set_xlabel("months of CMS monitoring (remainder extrapolated)"); ax.set_ylabel("annual total (t), 95 % interval")
     fig.tight_layout(); fig.savefig(os.path.join(OUT, "cs2_coverage_sweep.png"), dpi=150)
 
-    # Monte Carlo convergence / cost at full coverage
-    cut = pd.Timestamp("2024-07-31 23:59:59"); ev = truncate(cut); conv = []
-    for mc in [1000, 2000, 5000, 10000, 20000]:
-        r = annualize(ev, cut, mc=mc)
-        conv.append(dict(MC=mc, ue1_t=r["ue1"] / 1000, ue1_lo_t=r["ue1_lo"] / 1000, ue1_hi_t=r["ue1_hi"] / 1000, sec_type1=round(r["sec_type1"], 1),
-                         ue2_t=r["ue2"] / 1000, ue2_lo_t=r["ue2_lo"] / 1000, ue2_hi_t=r["ue2_hi"] / 1000, sec_type2=round(r["sec_type2"], 1),
-                         mc_se_ue2_t=r["mc_se_ue2"] / 1000, total_t=r["total"] / 1000, lo_t=r["total_lo"] / 1000, hi_t=r["total_hi"] / 1000))
-        print(conv[-1], flush=True)
-    cdf = pd.DataFrame(conv); cdf["machine"] = f"{platform.machine()}, {os.cpu_count()} cores, python {platform.python_version()}"
-    cdf.to_csv(os.path.join(OUT, "cs2_mc_convergence.csv"), index=False); print(cdf.round(2).to_string(index=False))
+    # Monte Carlo convergence of the joint ensemble: cs2_joint_ensemble.py -> cs2_outputs/cs2_joint_convergence.csv

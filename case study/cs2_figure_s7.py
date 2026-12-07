@@ -1,6 +1,6 @@
-"""Figure S7 (SI) regenerated from the revised Case Study 2 events (EAMEET v1.0.2 merge, reviewer comment 5):
-histograms of the CMS-derived PRE rates (a) and durations (b) with the Weibull fit used in both case studies
-(Eq. S2b; scipy weibull_min, loc = 0). The lognormal option of Eq. S2 is shown dashed for comparison.
+"""Figure S7 (SI) regenerated from the revised Case Study 2 events (EAMEET v1.0.3 merge):
+histograms of the CMS-derived PRE rates (a) and durations (b) with the Weibull fit (Eq. S2; scipy weibull_min,
+loc = 0). The lognormal option (Eq. S3) is shown dashed for comparison. Only the 75 CMS-derived PREs are fitted.
 Output: cs2_outputs/cs2_figure_s7_weibull_fit.png"""
 import os, numpy as np, pandas as pd, matplotlib
 matplotlib.use("Agg"); import matplotlib.pyplot as plt
