@@ -87,7 +87,7 @@ pip install -r requirements.txt
 
 Exact versions used for the manuscript: `EAMEET_v1/requirements-lock.txt`; extra packages for the case-study maps and
 figures (geopandas, shapely, Pillow, kaleido): `case study/requirements-casestudy.txt`. Release: `EAMEET_v1/version.py`
-(v1.0.3). Run order for every number, table and figure of the paper: `EAMEET_v1/RUNBOOK.md`.
+(v1.0.4). Run order for every number, table and figure of the paper: `EAMEET_v1/RUNBOOK.md`.
 
 ## Usage
 
@@ -149,7 +149,7 @@ Event-based-Annualized-Emissions-Estimation-Toolkit/
 │   ├── annualize.py                   # joint Monte Carlo ensemble (annualize_cms, annualize_snapshot)
 │   ├── occupancy.py                   # event occupancy from detection records (Case Study 1)
 │   ├── utils.py                       # distribution fitting, probability of detection (Table S2)
-│   ├── version.py                     # release identifier (1.0.3)
+│   ├── version.py                     # release identifier (1.0.4)
 │   ├── validate_annual_truth.py       # synthetic-truth validation (SI Section S13)
 │   ├── validate_occupancy_recovery.py # occupancy recovery of the renewal process (SI Table S8)
 │   ├── validate_simulation.py         # robustness and sensitivity of the simulation functions (SI Section S8)

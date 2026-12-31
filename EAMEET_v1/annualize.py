@@ -101,7 +101,8 @@ def cms_joint_ensemble(rate, duration, rel_u, is_re, cms_dur_mask, classes, mon_
                        ue1a_draws=None, pod_fn=None, mdl=None, pod_correction=True, type2="by_class",
                        dur_sigma=np.log(2.0) / 1.96, dur_samples=None, shared_group=None, rho=0.0,
                        bootstrap=True, convention="sd", fit="weibull", carry_undetected=True, ht_mask=None,
-                       measured_groups=None):
+                       measured_groups=None, class_mon_h=None, class_unmon_h=None, type1_mon_h=None,
+                       type1_unmon_h=None):
     """
     Joint Monte Carlo ensemble of a CMS-monitored site (round-2 reviewer main comment 2): every iteration draws
     the measurement errors of every event, re-derives the unresolved-event (UE) terms FROM THOSE PERTURBED EVENTS,
@@ -129,6 +130,12 @@ def cms_joint_ensemble(rate, duration, rel_u, is_re, cms_dur_mask, classes, mon_
            (out["measured_by"][label], per-iteration arrays) for component figures.
     classes: array of class labels, one per event (None: the event is measured but not extrapolated). Returns
     dict of per-iteration arrays and summaries.
+    class_mon_h, class_unmon_h: optional dicts {class label: hours} (v1.0.4, reviewer round 3, comment 2) giving the
+           monitored and unmonitored hours of individual classes when the technologies that observe them do not
+           cover the same period (e.g. a CMS whose record ends before the last flyover survey). Classes without an
+           entry use mon_h and unmon_h. by_class Type 2 only.
+    type1_mon_h, type1_unmon_h: optional hours over which the Type 1 draws were simulated and into which the Type 1
+           rate per monitored hour is carried (default mon_h, unmon_h).
     """
     rng = np.random.default_rng(seed)
     rate = np.asarray(rate, float); duration = np.asarray(duration, float); n = rate.size
@@ -141,7 +148,15 @@ def cms_joint_ensemble(rate, duration, rel_u, is_re, cms_dur_mask, classes, mon_
     grp_ids = None if grp is None else {g: np.flatnonzero(grp == g) for g in dict.fromkeys(grp.tolist()) if g is not None}
     dur_samples = dur_samples or {}
     nonre = ~is_re if ht_mask is None else np.asarray(ht_mask, bool)
-    f_ue = unmon_h / mon_h if mon_h > 0 else 0.0
+    class_mon_h = class_mon_h or {}; class_unmon_h = class_unmon_h or {}
+    cls_lab = [c for c in labels if c is not None]
+    cls_mon = [float(class_mon_h.get(c, mon_h)) for c in cls_lab]
+    cls_unmon = [float(class_unmon_h.get(c, unmon_h)) for c in cls_lab]
+    if (class_mon_h or class_unmon_h) and type2 != "by_class":
+        raise ValueError("class_mon_h / class_unmon_h require type2='by_class'")
+    t1_mon = mon_h if type1_mon_h is None else float(type1_mon_h)
+    t1_unmon = unmon_h if type1_unmon_h is None else float(type1_unmon_h)
+    f_ue = t1_unmon / t1_mon if t1_mon > 0 else 0.0
     out = {k: np.zeros(n_iter) for k in ("measured", "ue1a", "ue1b", "ue2_detected", "ue2_undetected", "total")}
     mg = None if measured_groups is None else np.asarray(measured_groups)
     mg_idx = {} if mg is None else {g: np.flatnonzero(mg == g) for g in dict.fromkeys(mg.tolist())}
@@ -172,10 +187,11 @@ def cms_joint_ensemble(rate, duration, rel_u, is_re, cms_dur_mask, classes, mon_
         u2 = 0.0
         if unmon_h > 0 and n > 0:
             if type2 == "by_class":
-                for ix in cls_idx:
+                for ix, c_mon, c_unmon in zip(cls_idx, cls_mon, cls_unmon):
                     b = rng.choice(ix, size=ix.size, replace=True) if bootstrap else ix
-                    occ = min(1.0, float(d[b].sum()) / mon_h)
-                    u2 += simulate_renewal_emissions(unmon_h, occ, q[b], d[b], rng, paired=True)[0]
+                    occ = min(1.0, float(d[b].sum()) / c_mon)
+                    if c_unmon > 0:
+                        u2 += simulate_renewal_emissions(c_unmon, occ, q[b], d[b], rng, paired=True)[0]
             else:
                 pool_ix = np.concatenate(cls_idx) if cls_idx else np.arange(n)
                 b = rng.choice(pool_ix, size=pool_ix.size, replace=True) if bootstrap else pool_ix

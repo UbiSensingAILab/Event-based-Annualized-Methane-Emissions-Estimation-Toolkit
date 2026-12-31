@@ -56,3 +56,26 @@ def test_horvitz_thompson_term_expectation():
     kw = {**KW, "rel_u": np.zeros(N), "cms_dur_mask": np.zeros(N, bool)}
     r = cms_joint_ensemble(RATE, DUR, unmon_h=0.0, pod_fn=lambda q: np.full(np.size(q), 0.5), mdl=1.0, **kw)
     assert r["ue1b"].mean() == pytest.approx(RATE @ DUR, rel=0.05)
+
+
+def test_class_monitored_hours_scale_the_extrapolation():
+    # v1.0.4 (reviewer round 3, comment 2): a class observed for half of the monitored period has twice the
+    # occupancy, and its own unmonitored hours are extrapolated; other classes keep mon_h / unmon_h
+    kw = dict(rel_u=np.zeros(2 * N), is_re=np.zeros(2 * N, bool), cms_dur_mask=np.zeros(2 * N, bool),
+              classes=np.r_[np.full(N, "A"), np.full(N, "B")], mon_h=1000.0, unmon_h=1000.0, n_iter=3000, seed=3,
+              bootstrap=False)
+    rate, dur = np.r_[RATE, RATE], np.r_[DUR, DUR]
+    base = cms_joint_ensemble(rate, dur, **kw)["ue2_detected"].mean()
+    half = cms_joint_ensemble(rate, dur, class_mon_h={"A": 500.0}, class_unmon_h={"A": 1500.0}, **kw)["ue2_detected"].mean()
+    mass = RATE @ DUR                       # per class: occupancy 0.2 over 1000 h -> the measured mass again
+    assert base == pytest.approx(2 * mass, rel=0.05)
+    assert half == pytest.approx(mass + 3 * mass, rel=0.05)   # A: occupancy 0.4 over 1500 h
+    with pytest.raises(ValueError):
+        cms_joint_ensemble(rate, dur, class_mon_h={"A": 500.0}, type2="pooled", **kw)
+
+
+def test_type1_rate_is_carried_over_its_own_hours():
+    kw = {**KW, "rel_u": np.zeros(N), "cms_dur_mask": np.zeros(N, bool), "n_iter": 50}
+    r = cms_joint_ensemble(RATE, DUR, unmon_h=1000.0, ue1a_draws=np.full(50, 100.0), type1_mon_h=500.0,
+                           type1_unmon_h=1500.0, **kw)
+    assert np.allclose(r["ue2_undetected"], 300.0)

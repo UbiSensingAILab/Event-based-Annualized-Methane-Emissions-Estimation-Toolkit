@@ -30,25 +30,26 @@ label(30, 34, "(a) Monte Carlo loop over the time budget of the monitored period
 cL, cM, cR = 200, 560, 880
 pill(cL, 75, 90, 30, ["start"])
 rect(cL, 130, 250, 40, ["Set number of iterations MC; mc = 1"])
-rect(cL, 215, 330, 92, ["Build the time budget:", "hours with at least one observing technology",
-                        "(coverage schedules: CMS uptime, survey instants;", "no schedule = whole monitored period)",
-                        "minus union of observed RE/PRE hours → gap segments"], fill=GREY, stroke="#555", fs=13)
-rect(cL, 300, 280, 40, [f"{I('E')}{SUB('UE')} = 0;  {I('t')} = start of the first gap"])
+rect(cL, 215, 340, 108, ["Build the time budget:", "hours with at least one observing technology",
+                        "(coverage schedules: CMS uptime, survey instants;", "no schedule = whole monitored period).",
+                        "With a component inventory: all of these hours;",
+                        "otherwise minus the union of observed RE/PRE hours (gaps)"], fill=GREY, stroke="#555", fs=13)
+rect(cL, 300, 280, 40, [f"{I('E')}{SUB('UE')} = 0;  {I('t')} = start of the time budget"])
 rect(cL, 375, 300, 52, ["Sample component-scale emission rate", f"and component count → {I('Q')} (equipment/site scale)"], fill=GREEN, stroke=GSTROKE, fs=13)
-rect(cL, 455, 300, 52, [f"Sample duration {I('D')} from observed durations;", "clip to the end of the current gap"], fill=GREEN, stroke=GSTROKE, fs=13)
+rect(cL, 455, 300, 52, [f"Sample duration {I('D')} from observed durations;", "clip to the end of the current budget segment"], fill=GREEN, stroke=GSTROKE, fs=13)
 rect(cL, 535, 300, 52, [f"Wind speed {I('u')} at {I('t')}: time-matched series,", "or one random draw from the wind sample"], fill=GREEN, stroke=GSTROKE, fs=13)
 diamond(cL, 650, 300, 110, ["Any technology whose", f"coverage overlaps [{I('t')}, {I('t')}+{I('D')})?", "(CMS: uptime interval overlaps;", "survey: instant inside the event)"])
 rect(cL, 780, 250, 52, ["No technology could have", "observed it: unresolved"], fill=GREY, stroke="#555", fs=13)
 rect(cM, 650, 230, 52, ["Technology-specific", "POD check (panel b)"], fill=YEL, stroke=YSTROKE)
 diamond(cM, 780, 230, 90, ["Missed by all", "covering technologies?"])
 rect(cM, 900, 230, 44, [f"{I('E')}{SUB('UE')} += {I('Q')} × {I('D')}"])
-rect(cM, 985, 300, 52, [f"{I('t')} += {I('D')}  (move to the next gap", "when the current one is exhausted)"])
+rect(cM, 985, 300, 52, [f"{I('t')} += {I('D')}  (move to the next segment", "when the current one is exhausted)"])
 diamond(cR, 985, 220, 90, ["Time budget", "exhausted?"])
 rect(cR, 860, 230, 44, [f"Save {I('E')}{SUB('UE')};  mc = mc + 1"])
 diamond(cR, 740, 180, 80, ["mc = MC?"])
 rect(cR, 620, 260, 52, ["Median and 2.5th / 97.5th percentiles", f"of the MC values of {I('E')}{SUB('UE')}"])
 pill(cR, 530, 90, 30, ["end"])
-arrow([(cL, 90), (cL, 110)]); arrow([(cL, 150), (cL, 169)]); arrow([(cL, 261), (cL, 280)]); arrow([(cL, 320), (cL, 349)])
+arrow([(cL, 90), (cL, 110)]); arrow([(cL, 150), (cL, 161)]); arrow([(cL, 269), (cL, 280)]); arrow([(cL, 320), (cL, 349)])
 arrow([(cL, 401), (cL, 429)]); arrow([(cL, 481), (cL, 509)]); arrow([(cL, 561), (cL, 595)])
 arrow([(cL, 705), (cL, 754)], "No", cL+18, 728)
 arrow([(cL+150, 650), (cM-115, 650)], "Yes", cL+200, 638)
@@ -75,10 +76,10 @@ out.append('<rect x="1045" y="50" width="640" height="770" rx="10" fill="none" s
 rect(bx, 95, 540, 52, [f"Input: {I('Q')}, {I('D')}, {I('u')}, event interval [{I('t')}, {I('t')}+{I('D')}),", "list of technologies whose coverage overlaps the interval"], fill=GREY, stroke="#555", fs=13)
 rect(bx, 170, 300, 40, [f"{I('k')} = first covering technology"], fill=YEL, stroke=YSTROKE)
 rect(bx, 245, 360, 66, [f"POD{SUB('k')} = {I('f')}{SUB('k')}({I('Q')}, {I('u')}) (wind-dependent curve, Table S2)",
-                         f"or constant POD{SUB('k')} at the nominal MDL;", "a snapshot survey counts once per overlapping pass"], fill=YEL, stroke=YSTROKE, fs=13)
+                         f"or MDL-gated POD{SUB('k')}({I('Q')}): half its plateau at the MDL;", "a snapshot survey counts once per overlapping pass"], fill=YEL, stroke=YSTROKE, fs=13)
 rect(bx, 325, 220, 40, [f"Draw ξ{SUB('k')} ~ U(0, 1)"], fill=GREEN, stroke=GSTROKE)
-diamond(bx, 420, 200, 84, [f"ξ{SUB('k')} < POD{SUB('k')} ?"])
-rect(bx+170, 520, 200, 52, ["True negative:", f"detected by {I('k')}"], fill="#dfe8f3", stroke="#2b6cb0", fs=13)
+diamond(bx, 420, 200, 84, [f"ξ{SUB('k')} &lt; POD{SUB('k')} ?"])
+rect(bx+170, 520, 200, 52, ["True positive:", f"detected by {I('k')}"], fill="#dfe8f3", stroke="#2b6cb0", fs=13)
 rect(bx-170, 520, 200, 52, ["False negative:", f"missed by {I('k')}"], fill="#f8d7da", stroke="#b03a2e", fs=13)
 diamond(bx-170, 630, 210, 84, ["Another covering", "technology?"])
 rect(bx-170, 740, 230, 52, ["Missed by all covering technologies", f"P = ∏{SUB('k')} (1 − POD{SUB('k')})  (Eq. S1)"], fill="#f8d7da", stroke="#b03a2e", fs=13)
