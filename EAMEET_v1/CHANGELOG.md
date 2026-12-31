@@ -1,5 +1,30 @@
 # Changelog
 
+## v1.0.4 (2026-12-29) — fourth-round revision (reviewer round 3, comments 2, 3, 4 and 6)
+
+No change to any reported annual total or interval: the Case Study 2 headline (511.7 t [250.3, 904.7]) and variants
+A–O of Table S16 reproduce exactly.
+
+- `annualize.cms_joint_ensemble`: optional `class_mon_h`, `class_unmon_h` (monitored and unmonitored hours per event
+  class) and `type1_mon_h`, `type1_unmon_h`, for sites whose technologies do not cover the same period. Defaults
+  reproduce v1.0.3. Two tests added (`test_joint_ensemble.py`).
+- `case study/cs2_joint_ensemble.py`: two variants in Table S16. P: the CMS record is taken to end with its last
+  alarm (30 April 2024) as a sensitivity test; in the scenario the CMS operates to 31 July (comment 2). Q: the Qube MDL of 2 kg/h is read as
+  the rate at which the MDL-gated POD reaches 90 % of its plateau (half-plateau rate 0.2 kg/h) instead of 50 %
+  (comment 4).
+- `case study/Data_from_case_study_2.xlsx`, sheet Flyover: the `survey time` of FLY-2, FLY-3 and FLY-4 (22 February,
+  22 March and 5 April) contradicted their `detection time` (22 May, 22 June and 5 July). The calculations have always
+  used the detection times; the survey times now equal them (comment 2; SI Table S6).
+- `case study/cs1_detection_counts.py` (new; comment 3): re-runs the Case Study 1 headline ensemble (1.68 Tg
+  [1.52, 1.87] reproduced) and reports the contribution of sources by number of detection dates: 540 of 629 sources
+  were detected on one or two dates and contribute 1.40 Tg [1.26, 1.57], 83 % of the total
+  (`cs1_outputs/cs1_detection_count_contribution.{csv,md}`).
+- `docs/figures/make_figure_s6.py` (SI Figure S6): a hypothetical event detected by a technology is labelled a true
+  positive (was "true negative"); the time-budget boxes state that all monitored hours are used with a component
+  inventory and gap hours otherwise; the constant-POD box names the MDL-gated curve (comment 4). The simulation code
+  was checked against Eq. S1 and is unchanged: an event is counted as unresolved only if every covering technology
+  misses it.
+
 ## v1.0.3 release clean-up (2026-12-07; no change to any annual total or interval)
 
 - Case Study 2: `case study/Case_study_No2.ipynb` replaces `Case_study_No2_redone.ipynb`. It keeps the event

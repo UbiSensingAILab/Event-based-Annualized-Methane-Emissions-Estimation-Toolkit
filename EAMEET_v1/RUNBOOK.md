@@ -1,6 +1,6 @@
-# EAMEET v1.0.3 — reproduction runbook
+# EAMEET v1.0.4 — reproduction runbook
 
-Release: `EAMEET_v1/version.py` (`__version__ = "1.0.3"`, 2026-11-30). Every number, table and figure of the revised
+Release: `EAMEET_v1/version.py` (`__version__ = "1.0.4"`, 2026-12-29; v1.0.4 adds variants P and Q of Table S16 and changes no reported total). Every number, table and figure of the revised
 manuscript and SI is produced by the scripts and notebooks below. Random seeds are fixed in every script; Monte Carlo
 simulations that use `multiprocessing.Pool` derive per-worker seeds from a fixed base seed, so repeated runs reproduce
 the reported medians and intervals exactly on the same machine (see the convergence tables for Monte Carlo precision).
@@ -15,7 +15,7 @@ Table and figure numbers refer to the revised SI (Tables S1a–S24, Figures S1�
 python -m venv .venv && source .venv/bin/activate
 pip install -r EAMEET_v1/requirements-lock.txt          # toolkit, tests and Case Study 2
 pip install -r "case study/requirements-casestudy.txt"  # Case Study 1 maps and GFEI (geopandas, shapely, Pillow, kaleido)
-cd EAMEET_v1 && python -m pytest -q                       # 126 tests (unit, invariance, worked examples, leak-rate units)
+cd EAMEET_v1 && python -m pytest -q                       # 128 tests (unit, invariance, worked examples, leak-rate units)
 ```
 
 Python 3.10 or later (the lock file was produced with Python 3.13.9).
@@ -46,6 +46,8 @@ jupyter nbconvert --to notebook --execute --inplace Case_study_No1.ipynb
 python cs1_joint_ensemble.py                # headline 1.68 Tg [1.52, 1.87] -> cs1_basin_total_ensemble.npy,
                                             # cs1_outputs/cs1_headline_draws.npz, cs1_dependence_tests.* (Table S12),
                                             # cs1_structural_sensitivity.* (Table S13)
+python cs1_detection_counts.py              # contribution by number of detection dates (SI Section S9)
+                                            # -> cs1_outputs/cs1_detection_count_contribution.{csv,md}
 python cs1_gfei_domain.py                   # geopandas -> cs1_outputs/cs1_gfei_domain_alignment.{csv,md}
 python cs1_figures.py                       # geopandas; needs the two steps above -> GFEI.png, EAMEET_emissions_estimation.png,
                                             # CM_vs_GFEI.png, cs1_outputs/cs1_basin_comparison.csv

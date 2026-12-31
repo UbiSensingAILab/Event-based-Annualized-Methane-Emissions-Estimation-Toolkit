@@ -1,4 +1,4 @@
-# Figures of the revised manuscript and SI (EAMEET v1.0.3, state of 2026-12-07)
+# Figures of the revised manuscript and SI (EAMEET v1.0.4, state of 2026-12-29)
 
 Generated figures, named by their number in the revised manuscript (MS) and Supporting Information (SI). Figures S1–S3
 and S8 of the SI are drawn diagrams and are not reproduced here. Every file is a copy of the output of the script listed;

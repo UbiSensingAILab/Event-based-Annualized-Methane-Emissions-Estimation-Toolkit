@@ -19,7 +19,8 @@ percentiles of the ensemble of totals (EAMEET_v1/annualize.py: cms_joint_ensembl
              resampled durations; plus the Type 1 rate per monitored hour carried into August-December.
 Dependence variants: shared CMS calibration error (rho 0 / 0.5 / 1), shared flyover error across its three passes,
 uncertainty convention, CMS duration range, no resampling, class definitions, v1.0 configuration, the published
-quadrature total. Monte Carlo convergence (1,000-20,000 iterations) is reported separately from calibration, which is
+quadrature total. Round 3 (comments 2 and 4): P, the CMS record taken to end with its last alarm (30 April) instead
+of being assumed to run to 31 July; Q, the Qube MDL read as the rate of 90 % of the POD plateau instead of 50 %. Monte Carlo convergence (1,000-20,000 iterations) is reported separately from calibration, which is
 assessed by the synthetic-truth validation (SI Section S13).
 
 Outputs: cs2_outputs/cs2_joint_ensemble.{csv,md}, cs2_outputs/cs2_joint_convergence.csv,
@@ -49,6 +50,8 @@ MON_H, UNMON_H = H(MON_START, MON_END), H(MON_END, YEAR_END)
 TECH = "Qube"
 N_INV, LEAK_FREQ = 300, 0.02          # site component inventory and leaking fraction (assumption; see variants)
 N_ITER, SEED, CHUNKS = 10_000, 2024, 12
+CMS_END = pd.Timestamp("2024-04-30 23:59:59")   # variant P: the last CMS alarm ends on 30 April (Table S3)
+MDL_Q90 = 0.2                          # variant Q: half-plateau rate if 2 kg/h is where the POD reaches 0.9 x plateau
 FLY_PASS_U = 0.25                      # flyover relative uncertainty of one pass
 
 EV = pd.read_csv(os.path.join(HERE, "emission_events_case_study_2.csv"))
@@ -77,7 +80,11 @@ def flyover_duration_samples(n=100_000, t_last=None, t_snd=MON_END, rate=None):
     return np.asarray(r["dur_samples"], float), r
 
 
-def type1a_draws(n_iter, n_inventory=N_INV, leak_frequency=LEAK_FREQ, legacy=False, seed=SEED):
+def type1a_draws(n_iter, n_inventory=N_INV, leak_frequency=LEAK_FREQ, legacy=False, seed=SEED, mon_end=MON_END,
+                 mdl=None):
+    """mon_end: end of the CMS record (variant P). mdl: half-plateau rate of the MDL-gated POD if not the library
+    value (variant Q; user-defined technology with the same plateau of 0.9)."""
+    tech, kw_t = ([TECH], {}) if mdl is None else (["define_technology"], dict(mdl_define=mdl, pod_define=0.9))
     e1 = EV.copy(); e1["source"] = "site"
     e1["start_time"] = pd.to_datetime(e1["startTime"], format="ISO8601").dt.strftime("%Y-%m-%d %H:%M:%S")
     e1["end_time"] = pd.to_datetime(e1["endTime"], format="ISO8601").dt.strftime("%Y-%m-%d %H:%M:%S")
@@ -88,9 +95,9 @@ def type1a_draws(n_iter, n_inventory=N_INV, leak_frequency=LEAK_FREQ, legacy=Fal
             r = simulate_below_mdl(e1, MON_START, MON_END, mc_iterations=n_iter, technologies=[TECH], pod_model="flat",
                                    return_draws=True)
         else:
-            r = simulate_below_mdl(e1, MON_START, MON_END, mc_iterations=n_iter, technologies=[TECH],
+            r = simulate_below_mdl(e1, MON_START, mon_end, mc_iterations=n_iter, technologies=tech,
                                    pod_model="mdl_gated", n_inventory=n_inventory, leak_frequency=leak_frequency,
-                                   exclude_observed_events=False, return_draws=True)
+                                   exclude_observed_events=False, return_draws=True, **kw_t)
     return np.asarray(r[9], float)
 
 
@@ -110,8 +117,18 @@ def _chunk(args):
 
 def run(n_iter=N_ITER, seed=SEED, ue1a=None, fly_samples=None, rel_u=None, convention="halfwidth95", rho=0.0,
         dur_sigma=np.log(2.0) / 1.96, classes=None, bootstrap=True, type2="by_class", pod_model="mdl_gated",
-        pod_correction=True, fly_shared=False):
-    pod_fn, mdl = probability_of_detection(technology=TECH, pod_model=pod_model)
+        pod_correction=True, fly_shared=False, cms_end=None, mdl_define=None):
+    if mdl_define is None:
+        pod_fn, mdl = probability_of_detection(technology=TECH, pod_model=pod_model)
+    else:
+        pod_fn, mdl = probability_of_detection(technology="User Defined", mdl_define=mdl_define, pod_define=0.9,
+                                               pod_model=pod_model)
+    extra = {}
+    if cms_end is not None:             # CMS classes and the Type 1 term are monitored to cms_end only
+        cm, cu = H(MON_START, cms_end), H(cms_end, YEAR_END)
+        labs = [c for c in dict.fromkeys(CLS_EQUIP.tolist()) if str(c).startswith("CMS/")]
+        extra = dict(class_mon_h={c: cm for c in labs}, class_unmon_h={c: cu for c in labs},
+                     type1_mon_h=cm, type1_unmon_h=cu)
     ru = REL_U.copy() if rel_u is None else np.asarray(rel_u, float)
     if fly_shared:                      # one error shared by the three passes: the merged event keeps 25 %
         ru[FLY] = FLY_PASS_U
@@ -123,7 +140,8 @@ def run(n_iter=N_ITER, seed=SEED, ue1a=None, fly_samples=None, rel_u=None, conve
               dur_samples={int(np.flatnonzero(FLY)[0]): fly_samples} if fly_samples is not None else None,
               shared_group=np.where(CMS, "CMS", None), rho=rho, bootstrap=bootstrap, convention=convention,
               carry_undetected=pod_correction, ht_mask=CMS,
-              measured_groups=np.where(CMS, "PRE (CMS)", np.where(IS_RE, "RE (operational)", "PRE (flyover)")))
+              measured_groups=np.where(CMS, "PRE (CMS)", np.where(IS_RE, "RE (operational)", "PRE (flyover)")),
+              **extra)
     sizes = [n_iter // CHUNKS + (1 if i < n_iter % CHUNKS else 0) for i in range(CHUNKS)]
     starts = np.cumsum([0] + sizes[:-1])
     _KW.clear(); _KW.update(kw, ue1a=ue1a)
@@ -168,6 +186,8 @@ def main():
     u1a_hi = type1a_draws(N_ITER, leak_frequency=LEAK_FREQ * 2)
     u1a_n1000 = type1a_draws(N_ITER, n_inventory=1000)
     u1a_legacy = type1a_draws(N_ITER, legacy=True)
+    u1a_apr = type1a_draws(N_ITER, mon_end=CMS_END)
+    u1a_q90 = type1a_draws(N_ITER, mdl=MDL_Q90)
     print(f"Type 1a (inventory {N_INV} x {LEAK_FREQ}): median {np.median(u1a)/1e3:.2f} t, mean {u1a.mean()/1e3:.2f} t; "
           f"v1.0 prior: median {np.median(u1a_legacy)/1e3:.1f} t")
 
@@ -190,6 +210,10 @@ def main():
          dict(type2="pooled", classes=np.full(len(EV), "site"))),
         ("O", "Structural: facility flyover PRE not extrapolated (Type 2 from CMS and operational classes only)",
          dict(classes=np.where(FLY, None, CLS_EQUIP))),
+        ("P", "Structural: CMS record ends with its last alarm (30 April); CMS classes and Type 1 extrapolated over "
+              "May-December", dict(ue1a=u1a_apr, cms_end=CMS_END)),
+        ("Q", "Qube MDL of 2 kg/h read as the rate of 90 % of the POD plateau (half-plateau rate 0.2 kg/h)",
+         dict(ue1a=u1a_q90, mdl_define=MDL_Q90)),
         ("M", "v1.0 terms in the joint ensemble (generic Type 1 prior, flat POD, pooled Weibull Type 2)",
          dict(ue1a=u1a_legacy, pod_model="flat", pod_correction=False, type2="pooled", classes=np.full(len(EV), "site"))),
     ]

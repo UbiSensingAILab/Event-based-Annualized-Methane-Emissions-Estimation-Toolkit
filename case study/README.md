@@ -1,7 +1,7 @@
 # Case Studies
 
 This folder reproduces the two case studies of Gao et al. (under review), "An event-based annualized methane emission
-estimation methodology for upstream oil and gas facilities", with EAMEET v1.0.3 (`../EAMEET_v1`). Every annual total is
+estimation methodology for upstream oil and gas facilities", with EAMEET v1.0.4 (`../EAMEET_v1`). Every annual total is
 the median and 2.5th/97.5th percentiles of one joint Monte Carlo ensemble (Section 2.3.4 of the paper, Eqs. 10–13);
 component medians and bounds are never summed. The full run order, with seeds and the SI table and figure produced by
 each step, is in `../EAMEET_v1/RUNBOOK.md`.
@@ -13,6 +13,7 @@ case study/
 ├── Case_study_No1.ipynb             # Case Study 1: occupancy model, joint ensemble, sensitivities, convergence
 ├── cs1_build_events.py              # Carbon Mapper download -> observations and events (sector filter, all platforms)
 ├── cs1_joint_ensemble.py            # Case Study 1 ensemble engine, headline, dependence (Table S12) and structural (Table S13) tests
+├── cs1_detection_counts.py          # contribution of sources by number of detection dates (SI Section S9)
 ├── cs1_gfei.py, cs1_gfei_domain.py  # GFEI v3.0 totals, uncertainty and domain alignment
 ├── cs1_figures.py, cs1_figure5_composite.py, cs1_figure4.py, cs1_figure_s9.py   # Figures 4, 5 and S9
 ├── cs1_outputs/                     # Case Study 1 tables and figures
@@ -72,6 +73,11 @@ totals), `cs1_outputs/` (tables S9–S13 and S19, Figure 5 panels, Figure S9).
 total combines the measured events, the Type 1 term (inventory-based below-MDL components with the MDL-gated Qube POD,
 MDL 2 kg/h, plus the Horvitz–Thompson correction for missed CMS detections) and the Type 2 term (one renewal process per
 event class for 1 August–31 December). Result: **511.7 t CH₄ [250.3, 904.7]** (ensemble mean 522.6 t).
+
+The CMS, OGI and operational records end in April; the three positive flyovers are on 22 May, 22 June and 5 July. The
+synthetic scenario has the CMS operating from 1 January to 31 July. Table S16 reports the
+alternatives: flyover class not extrapolated (variant O, 323.2 t), CMS record ending with its last alarm on 30 April
+(variant P, 551.8 t) and the Qube MDL read as the rate of 90 % of the POD plateau (variant Q, 507.3 t).
 
 ```bash
 jupyter nbconvert --to notebook --execute --inplace Case_study_No2.ipynb
